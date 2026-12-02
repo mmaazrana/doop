@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const assert = require('node:assert/strict')
 const base = process.env.QA_ORIGIN || 'http://127.0.0.1:49170'
-const report = { commit: '2f7e2cac530b415d4ea1325b9c9b824a7490a908', os: os.version(), release: os.release(), cases: [] }
+const report = { commit: 'ff6d609b90e867b1946011d5d28b3cfa02605646', os: os.version(), release: os.release(), cases: [] }
 fs.mkdirSync('evidence', { recursive: true })
 const frame = html => ({ id:'f', canvasId:'c', pageId:'first', name:'Design review', x:24, y:30, width:500, height:360, html, createdAt:0, updatedAt:0, updatedBy:'Designer' })
 async function open(page, name, theme) {
@@ -60,6 +60,22 @@ async function comment(page, theme) {
   await reply.click()
   await page.waitForFunction(()=>document.querySelector('textarea')?.value==='')
   return {initial,ten,seventeen:full}
+}
+async function newComment(page,theme) {
+  await open(page,'rulers',theme)
+  await page.evaluate(()=>rulersHarness.seed({id:'c',name:'Comment placement',frames:[],pages:[{id:'first',name:'Main'}],createdAt:0,updatedAt:0}))
+  await page.keyboard.press('c')
+  await page.mouse.click(610,650)
+  const field=page.getByPlaceholder('Leave a comment here…')
+  await field.fill(Array.from({length:12},(_,i)=>'Draft line '+(i+1)).join('\n'))
+  const post=page.getByRole('button',{name:'Post',exact:true})
+  await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.textContent==='Post'); if(!b)return false;const r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})
+  const box=await post.boundingBox()
+  await photo(field.locator('xpath=../..'),'new-comment-'+theme)
+  const submitted=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/comments'))
+  await post.click()
+  assert((await submitted).postDataJSON().text.endsWith('Draft line 12'))
+  return {post:box,viewport:page.viewportSize()}
 }
 async function fonts(page, theme) {
   await panel(page,theme,'<style>@font-face{font-family:"Editorial Serif";src:local("Georgia")}h1{font-family:"Editorial Serif",serif}</style><h1 id="title">Typography</h1>','#title')
@@ -129,7 +145,7 @@ async function selects(page,theme) {
   const browser=await chromium.launch({channel:process.env.QA_BROWSER || 'msedge',headless:false})
   report.browser=browser.version()
   try {
-    for(const theme of ['dark','light']) for(const [id,check] of [['7',comment],['12',fonts],['13',selects]]) {
+    for(const theme of ['dark','light']) for(const [id,check] of [['7',comment],['new-comment',newComment],['12',fonts],['13',selects]]) {
       const page=await browser.newPage({viewport:{width:1180,height:840},deviceScaleFactor:1.5,colorScheme:theme})
       page.setDefaultTimeout(10000)
       await page.route('**/api/**',r=>r.fulfill({json:r.request().method()==='GET'?[]:{}}))
