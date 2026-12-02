@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 803117e8a819dd85dd724c0625f49fad95b8613b
+          ref: 2f7e2cac530b415d4ea1325b9c9b824a7490a908
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: node node_modules/vite/bin/vite.js build --config tests/fixtures.vite.config.ts --outDir runner-site

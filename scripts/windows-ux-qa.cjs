@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const assert = require('node:assert/strict')
 const base = process.env.QA_ORIGIN || 'http://127.0.0.1:49170'
-const report = { commit: '803117e8', os: os.version(), release: os.release(), cases: [] }
+const report = { commit: '2f7e2cac530b415d4ea1325b9c9b824a7490a908', os: os.version(), release: os.release(), cases: [] }
 fs.mkdirSync('evidence', { recursive: true })
 const frame = html => ({ id:'f', canvasId:'c', pageId:'first', name:'Design review', x:24, y:30, width:500, height:360, html, createdAt:0, updatedAt:0, updatedBy:'Designer' })
 async function open(page, name, theme) {
@@ -13,7 +13,13 @@ async function open(page, name, theme) {
 }
 async function panel(page, theme, html, selector) {
   await open(page,'elementPanel',theme)
-  await page.evaluate(f => elementPanelHarness.seed(f),frame(html))
+  let saved=frame(html)
+  await page.route('**/api/frames/f',r=>{
+    if(r.request().method()==='PATCH') saved={...saved,...r.request().postDataJSON()}
+    console.log('Frame save',r.request().method(),saved.html.match(/data-doop-on="[^"]+"/)?.[0])
+    return r.fulfill({json:saved})
+  })
+  await page.evaluate(f => elementPanelHarness.seed(f),saved)
   await page.frameLocator('iframe').locator(selector).waitFor()
   await page.evaluate(s => elementPanelHarness.select(s),selector)
 }
@@ -60,7 +66,7 @@ async function fonts(page, theme) {
   const trigger=page.getByRole('combobox',{name:'Font family'})
   await trigger.focus()
   await page.keyboard.press('ArrowDown')
-  const search=page.getByPlaceholder('Search fonts',{exact:true})
+  const search=page.getByRole('combobox',{name:'Search fonts',exact:true})
   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Search fonts')
   const sample=page.getByRole('option',{name:'Editorial Serif',exact:true}).first()
   await sample.locator('[style*="mask-image"]').waitFor()
@@ -68,6 +74,13 @@ async function fonts(page, theme) {
   await photo(menu,'12-'+theme)
   const group=menu.locator('[cmdk-group-heading]').first()
   const colors=await group.evaluate(el=>({caption:getComputedStyle(el).color,menu:getComputedStyle(el.closest('[data-slot="popover-content"]')).backgroundColor}))
+  const luminance=rgb=>rgb.match(/\d+/g).map(Number).reduce((sum,v,i)=>{
+    const c=v/255
+    return sum+[0.2126,0.7152,0.0722][i]*(c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4)
+  },0)
+  const [low,high]=[colors.caption,colors.menu].map(luminance).sort((a,b)=>a-b)
+  colors.contrast=(high+0.05)/(low+0.05)
+  assert(colors.contrast>=4.5)
   await search.fill('Lora')
   await menu.getByRole('option',{name:'Lora',exact:true}).waitFor()
   await page.keyboard.press('Enter')
@@ -103,10 +116,16 @@ async function selects(page,theme) {
   await list.getByRole('option',{name:'On key',exact:true}).waitFor()
   await photo(list,'13-prototype-'+theme)
   await list.getByRole('option',{name:'On key',exact:true}).click()
+  console.log('Prototype after choosing On key',await interaction.textContent(),await page.evaluate(()=>elementPanelHarness.picked()))
   await page.waitForFunction(()=>document.querySelector('[aria-label="Trigger 1"]')?.textContent==='On key')
   return colors
 }
 ;(async()=>{
+  for(let i=0;i<100;i++) {
+    try {if((await fetch(base+'/tests/fixtures/rulers.html')).ok) break} catch {}
+    await new Promise(resolve=>setTimeout(resolve,250))
+  }
+  assert((await fetch(base+'/tests/fixtures/rulers.html')).ok)
   const browser=await chromium.launch({channel:process.env.QA_BROWSER || 'msedge',headless:false})
   report.browser=browser.version()
   try {
@@ -116,7 +135,7 @@ async function selects(page,theme) {
       await page.route('**/api/**',r=>r.fulfill({json:r.request().method()==='GET'?[]:{}}))
       const result={id,theme,pass:false}
       try {result.details=await check(page,theme); result.pass=true}
-      catch(e) {result.error=String(e); await page.screenshot({path:'evidence/error-'+id+'-'+theme+'.png'}).catch(()=>{})}
+      catch(e) {result.error=e.stack || String(e); await page.screenshot({path:'evidence/error-'+id+'-'+theme+'.png'}).catch(()=>{})}
       finally {report.cases.push(result); console.log(JSON.stringify(result));await page.close()}
     }
   } finally {await browser.close(); fs.writeFileSync('evidence/results.json',JSON.stringify(report,null,2))}
