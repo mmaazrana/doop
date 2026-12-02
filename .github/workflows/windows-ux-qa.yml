@@ -1,0 +1,52 @@
+name: Windows Edge UX QA
+on:
+  push:
+    branches: [chore/windows-ux-qa-803117e8]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 803117e8a819dd85dd724c0625f49fad95b8613b
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: node node_modules/vite/bin/vite.js build --config tests/fixtures.vite.config.ts --outDir runner-site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-qa-site
+          path: |
+            runner-site/
+            !runner-site/**/*.map
+          retention-days: 1
+  windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/windows-ux-qa.cjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-qa-site
+          path: site
+      - name: Exercise shipping controls in Microsoft Edge
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
+          npm install --prefix "$env:RUNNER_TEMP/qa-tools" --no-audit --no-fund playwright-core@1.65.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:NODE_PATH = "$env:RUNNER_TEMP/qa-tools/node_modules"
+          $server = Start-Process python -ArgumentList '-m','http.server','49170','--bind','127.0.0.1','--directory','site' -PassThru
+          try { node scripts/windows-ux-qa.cjs } finally { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-edge-qa
+          path: evidence/
+          retention-days: 7
