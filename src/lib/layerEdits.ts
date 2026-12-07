@@ -498,7 +498,6 @@ export function toggleSelectionHidden(): boolean {
 }
 
 /** Swap one element's markup; false when the selector no longer resolves or the element is locked. */
-/** Set a layer's text from the panel's content box. */
 export function setLayerText(frame: Frame, selector: string, text: string): boolean {
   if (isLayerLocked(frame, selector)) return false
   const html = withLayerText(frame.html, selector, text)

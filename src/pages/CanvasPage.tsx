@@ -1,5 +1,5 @@
 import { CAPTURE_PREFIX, pasteWebCapture } from '../lib/webCapture'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { canEditOpenCanvas, pickedSelectors, roleOf, useStore } from '../lib/store'
 import { followPageInUrl } from '../lib/pageUrl'
 import { MOD_KEY, PRESENT_SHORTCUT_HINT, isControlTarget, isMenuTarget, isTypingTarget, pressedKey } from '../lib/keys'
@@ -157,7 +157,7 @@ import { usePanelLayout } from '../lib/panelLayout'
    Docked (Settings → Appearance → Canvas panels), the same pieces are
    columns flush with each other and the window's edges, and the stage
    itself fills the gap between them, rulers and all. */
-const EDGE = 14
+const EDGE = 10
 const ARROW_NUDGE: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -214,8 +214,8 @@ function chromeLayout({
     const island = propertiesShown ? properties + INSPECTOR_W : properties
     return { toolRail, properties, island, left: toolRail + RAIL_W, right: island + RAIL_W }
   }
-  const toolRail = layersOpen ? EDGE + layersWidth + 12 : EDGE + RAIL_W + 10
-  const properties = agentsOpen ? EDGE + agentsWidth + 8 : EDGE
+  const toolRail = layersOpen ? EDGE + layersWidth + FLOAT_GAP : EDGE + RAIL_W + 10
+  const properties = agentsOpen ? EDGE + agentsWidth + FLOAT_GAP : EDGE
   const island = propertiesShown ? properties + INSPECTOR_W + 10 : agentsOpen ? EDGE + agentsWidth + 10 : EDGE
   return { toolRail, properties, island, left: toolRail + RAIL_W + 16, right: island + RAIL_W + 10 }
 }
@@ -276,7 +276,7 @@ export function CanvasPage({
   const mobileGuest = guest && isMobile
   const [guestSheetExpanded, setGuestSheetExpanded] = useState(true)
   useCanvasAppBanner(canvasId)
-  const prototypeMode = useStore((s) => s.prototypeMode)
+  const prototypeMode = useStore((s) => s.editorMode === 'prototype')
   const [panelWidths, setPanelWidths] = useState(readPanelWidths)
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
   /* a day spent editing a canvas counts toward Home's GitHub star ask (StarCard) */
@@ -355,7 +355,6 @@ export function CanvasPage({
     history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`)
   }, [])
   const [showImport, setShowImport] = useState(!!ghInstallPass || !!ghInstallError || !!importRequested)
-  /* the canvas Home made for this import goes away again if the import is called off before anything lands */
   const [importDraft, setImportDraft] = useState(!!importRequested)
   function closeImport() {
     setShowImport(false)
@@ -801,22 +800,15 @@ export function CanvasPage({
      from the rail, until closed */
   const pagePanelOpen = useStore((s) => s.pagePanelOpen)
   const pageShown = !readOnly && !selectedFrame && pagePanelOpen && !deferPanel
-  /* on a desktop a selected frame shows its properties as a picked element does, until the panel is closed */
   const propertiesClosed = useStore((s) => s.elementPanelClosed)
   const oneSelected = useStore((s) => s.selectedIds.length === 1)
   const frameInspector =
     inspectorOpen ||
     (!isMobile && oneSelected && !propertiesClosed && !!selectedFrame && !isCanvasElement(selectedFrame.html))
-  /* Prototype and Comment mode give the slot their own panel, whatever is selected */
-  const modeTool = useStore((s) => s.tool)
+  const commentMode = useStore((s) => s.editorMode === 'comment')
   const modePanel =
-    isMobile || deferPanel
-      ? null
-      : modeTool === 'comment' && !guest
-        ? 'comment'
-        : prototypeMode && !readOnly
-          ? 'prototype'
-          : null
+    isMobile || deferPanel ? null : commentMode && !guest ? 'comment' : prototypeMode && !readOnly ? 'prototype' : null
+  const elementInSlot = modePanel === 'prototype' && elementPicked ? selectedElement : panelElement
   /* the frame Inspector, the element panel or the Page panel, whichever has the slot */
   const propertiesShown =
     !!modePanel || (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || frameInspector)) || pageShown
@@ -842,7 +834,6 @@ export function CanvasPage({
     agentsWidth: 0,
     docked,
   })
-  // Zoom only the controls. Leave room for the stage before enlarging panels past their minimum widths.
   const minimumChrome =
     fixedChrome.left + fixedChrome.right + (layersOpen ? LAYERS_MIN : 0) + (showActivity ? AGENTS_MIN : 0)
   const availableScale = Math.max(1, (viewportWidth - rulerInset - STAGE_MIN_WIDTH) / minimumChrome)
@@ -866,6 +857,46 @@ export function CanvasPage({
     agentsWidth,
     docked,
   })
+
+  const propertySlot = useRef<HTMLDivElement>(null)
+  const chromeRoot = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const root = chromeRoot.current
+    const slot = propertySlot.current
+    if (docked || isMobile || !root || !slot) return
+    const help = root.querySelector<HTMLElement>('[data-help-island]')
+    const account = root.querySelector<HTMLElement>('[data-account-island]')
+    const zoom = root.querySelector<HTMLElement>('[data-zoom-island]')
+    const base = showActivity ? EDGE + agentsWidth + FLOAT_GAP : EDGE
+    function measure() {
+      const bottom = slot?.firstElementChild?.getBoundingClientRect().bottom
+      const offset = (element: HTMLElement | null) =>
+        element && bottom !== undefined && element.getBoundingClientRect().top - bottom < FLOAT_GAP
+          ? chrome.island
+          : base
+      const accountRight = offset(account)
+      root!.style.setProperty('--help-right', offset(help) + 'px')
+      root!.style.setProperty('--account-right', accountRight + 'px')
+      root!.style.setProperty(
+        '--zoom-right',
+        Math.max(offset(zoom), account ? accountRight + RAIL_W + FLOAT_GAP : offset(help) + RAIL_W + FLOAT_GAP) + 'px',
+      )
+    }
+    const resize = new ResizeObserver(measure)
+    function observe() {
+      resize.disconnect()
+      for (const el of [root, slot?.firstElementChild, help, account, zoom]) if (el) resize.observe(el)
+      measure()
+    }
+    const changes = new MutationObserver(observe)
+    changes.observe(slot, { childList: true })
+    observe()
+    return () => {
+      changes.disconnect()
+      resize.disconnect()
+      for (const name of ['--help-right', '--account-right', '--zoom-right']) root.style.removeProperty(name)
+    }
+  }, [docked, isMobile, showActivity, agentsWidth, chrome.island, scale, guest, uiHidden, rulersShown, loadedCanvasId])
 
   /* the desktop shell's View menu: its toggles act here, and it mirrors
      their state; leaving the canvas disables its canvas items */
@@ -1023,28 +1054,28 @@ export function CanvasPage({
               </Button>
             </BarPill>
           )}
-          <BarPill>
-            {!guest && (
+          {!guest && (
+            <BarPill>
               <Button variant="bare" className={barPillBtn} onClick={() => setShowShare(true)}>
                 <ShareUpIcon className="size-3.5" />
                 {t('canvas.share')}
               </Button>
-            )}
-            <Tooltip label={playFrom ? `${presentLabel} · ${PRESENT_SHORTCUT_HINT}` : presentLabel} side="bottom">
-              <span className="inline-flex">
-                <Button
-                  variant="bare"
-                  size="icon-sm"
-                  className={cn(barPillIconBtn, 'bg-well')}
-                  aria-label={t('canvas.presentPrototypeLabel')}
-                  disabled={!playFrom}
-                  onClick={present}
-                >
-                  <PlayIcon className="size-3.5" />
-                </Button>
-              </span>
-            </Tooltip>
-          </BarPill>
+            </BarPill>
+          )}
+          <Tooltip label={playFrom ? `${presentLabel} · ${PRESENT_SHORTCUT_HINT}` : presentLabel} side="bottom">
+            <span className="inline-flex">
+              <Button
+                variant="bare"
+                size="icon"
+                className={cn(barIconBtn, !docked && 'shadow-ring')}
+                aria-label={t('canvas.presentPrototypeLabel')}
+                disabled={!playFrom}
+                onClick={present}
+              >
+                <PlayIcon className="size-3.5" />
+              </Button>
+            </span>
+          </Tooltip>
           {/* the bar's one black action — it opens the MCP connection modal;
               an agent connected through a view or comment link could not
               change anything, so readers are not offered it */}
@@ -1090,6 +1121,7 @@ export function CanvasPage({
           bar, so every panel offset stays measured from there */}
       <div
         className={cn('overflow-hidden', mobileGuest ? 'relative min-h-0 flex-1' : 'absolute inset-0')}
+        ref={chromeRoot}
         style={chromeVars}
       >
         {find && !presenting && !uiHidden && <FindBar mode={find} step={findStep} onClose={() => setFind(null)} />}
@@ -1186,37 +1218,47 @@ export function CanvasPage({
               }}
             />
           )}
-          {modePanel === 'prototype' && (
-            <PrototypeModePanel
-              frame={selectedFrame}
-              selector={elementPicked ? (selectedElement?.selector ?? null) : null}
-              surface={panelSurface}
-              style={{ right: chrome.properties }}
-              onPlay={setPresenting}
-            />
-          )}
-          {modePanel === 'comment' && <CommentModePanel surface={panelSurface} style={{ right: chrome.properties }} />}
-          {!modePanel && !isMobile && !readOnly && selectedFrame && panelElement && !deferPanel && (
-            <ElementPanel
-              /* never keyed: picking the next element, in this frame or
+          <div ref={propertySlot} className="contents">
+            {modePanel === 'prototype' && !elementPicked && (
+              <PrototypeModePanel
+                frame={selectedFrame}
+                surface={panelSurface}
+                style={{ right: chrome.properties }}
+                onPlay={setPresenting}
+              />
+            )}
+            {modePanel === 'comment' && (
+              <CommentModePanel surface={panelSurface} style={{ right: chrome.properties }} />
+            )}
+            {modePanel !== 'comment' && !isMobile && !readOnly && selectedFrame && elementInSlot && !deferPanel && (
+              <ElementPanel
+                /* never keyed: picking the next element, in this frame or
                  another, swaps the values in place instead of remounting */
-              frame={selectedFrame}
-              selector={panelElement.selector}
-              surface={panelSurface}
-              style={{ right: chrome.properties }}
-            />
-          )}
-          {!modePanel && !isMobile && !readOnly && selectedFrame && frameInspector && !panelElement && !deferPanel && (
-            <Inspector
-              key={selectedFrame.id}
-              frame={selectedFrame}
-              surface={panelSurface}
-              style={{ right: chrome.properties }}
-            />
-          )}
-          {!modePanel && !isMobile && pageShown && (
-            <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />
-          )}
+                frame={selectedFrame}
+                selector={elementInSlot.selector}
+                onPlay={setPresenting}
+                surface={panelSurface}
+                style={{ right: chrome.properties }}
+              />
+            )}
+            {!modePanel &&
+              !isMobile &&
+              !readOnly &&
+              selectedFrame &&
+              frameInspector &&
+              !panelElement &&
+              !deferPanel && (
+                <Inspector
+                  key={selectedFrame.id}
+                  frame={selectedFrame}
+                  surface={panelSurface}
+                  style={{ right: chrome.properties }}
+                />
+              )}
+            {!modePanel && !isMobile && pageShown && (
+              <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />
+            )}
+          </div>
           {!isMobile && showActivity && (
             <ActivityPanel
               canvasId={canvasId}
@@ -1250,8 +1292,6 @@ export function CanvasPage({
                   return
                 }
                 if (propertiesShown) {
-                  /* the element panel and the inspector share the slot —
-                     hiding it closes whichever is showing, and keeps it closed */
                   s.closeElementPanel()
                 } else {
                   s.openElementPanel()

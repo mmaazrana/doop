@@ -272,3 +272,10 @@ export function pagePerTest(options: { permissions?: Permission[] } = {}): TestP
 export function fixtureUrl(file: string): string {
   return `${rig().fixtureOrigin}${FIXTURES}/${file}`
 }
+
+export async function chooseSelectValue(page: Page, trigger: string, value: string) {
+  await page.click(trigger)
+  const escaped = await page.evaluate((v) => CSS.escape(v), value)
+  await (await page.waitForSelector(`[role="listbox"] [role="option"][data-value="${escaped}"]`))!.click()
+  await page.waitForSelector('[role="listbox"]', { hidden: true })
+}

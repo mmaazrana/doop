@@ -1,65 +1,59 @@
 import { create } from 'zustand'
 
-/** Writes to a canvas that could not reach the server and are being sent
- *  again until they land (`unsaved`), and how many times every such write has
- *  landed since (`recoveries`), which the editor answers with "All changes
- *  saved". */
-export const useSaveStatus = create<{ unsaved: number; recoveries: number }>(() => ({ unsaved: 0, recoveries: 0 }))
+export const useSaveStatus = create<{ unsaved: boolean; recoveries: number }>(() => ({ unsaved: false, recoveries: 0 }))
 
 const BACKOFF_MS = [1000, 2000, 4000, 8000]
 const MAX_WAIT_MS = 10_000
 const TRANSIENT = new Set([502, 503, 504])
 const wakers = new Set<() => void>()
 
-/** An edit to a canvas's content that is safe to send twice: sending it again
- *  leaves the canvas as sending it once would. Creates are not. */
-export function isResendableWrite(url: string, method = 'GET'): boolean {
-  if (method !== 'PATCH' && method !== 'PUT') return false
-  return url.startsWith('/api/frames/') || url.startsWith('/api/canvases/')
-}
+const pending = new Map<string, Promise<Response>>()
+let batchFailed = false
 
-/** Sends now whatever is waiting to be sent again. */
 export function retryNow(): void {
   for (const wake of [...wakers]) wake()
 }
 
-/** Sends `send` until the server answers with something other than a gateway
- *  error, waiting longer each time (and waking when the browser is back
- *  online). The caller's promise stays pending meanwhile, so saves keep their
- *  order. A write counts as unsaved from its second failure, so one blip
- *  never raises the toast. */
-export async function sendUntilLanded(send: () => Promise<Response>): Promise<Response> {
-  let attempt = 0
-  let counted = false
+export async function sendWriteInOrder(
+  url: string,
+  method: string | undefined,
+  send: () => Promise<Response>,
+): Promise<Response> {
+  if (!(url.startsWith('/api/frames/') || url.startsWith('/api/canvases/'))) return send()
+  if (method !== 'PATCH' && method !== 'PUT' && method !== 'DELETE') return send()
+  const run = method === 'DELETE' ? send : () => retryWrite(send)
+  const previous = pending.get(url)
+  const current = previous ? previous.then(run, run) : run()
+  pending.set(url, current)
   try {
-    for (;;) {
-      let res: Response | null = null
-      try {
-        res = await send()
-      } catch (err) {
-        if (!(err instanceof TypeError)) throw err
-      }
-      if (res && !TRANSIENT.has(res.status)) {
-        if (counted) landed()
-        counted = false
-        return res
-      }
-      if (attempt >= 1 && !counted) {
-        counted = true
-        useSaveStatus.setState((s) => ({ unsaved: s.unsaved + 1 }))
-      }
-      await pause(waitFor(attempt++, res))
-    }
+    const response = await current
+    if (!response.ok) batchFailed = true
+    return response
+  } catch (error) {
+    batchFailed = true
+    throw error
   } finally {
-    if (counted) useSaveStatus.setState((s) => ({ unsaved: s.unsaved - 1 }))
+    if (pending.get(url) === current) pending.delete(url)
+    if (pending.size === 0) {
+      if (useSaveStatus.getState().unsaved)
+        useSaveStatus.setState((s) => ({ unsaved: false, recoveries: s.recoveries + (batchFailed ? 0 : 1) }))
+      batchFailed = false
+    }
   }
 }
 
-function landed() {
-  useSaveStatus.setState((s) => ({
-    unsaved: s.unsaved - 1,
-    recoveries: s.unsaved === 1 ? s.recoveries + 1 : s.recoveries,
-  }))
+async function retryWrite(send: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    let res: Response | null = null
+    try {
+      res = await send()
+    } catch (err) {
+      if (!(err instanceof TypeError)) throw err
+    }
+    if (res && !TRANSIENT.has(res.status)) return res
+    if (attempt === 1) useSaveStatus.setState({ unsaved: true })
+    await pause(waitFor(attempt, res))
+  }
 }
 
 function waitFor(attempt: number, res: Response | null): number {

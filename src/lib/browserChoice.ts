@@ -1,7 +1,5 @@
 import { useSyncExternalStore } from 'react'
 
-/** A per-browser setting, shared across tabs. Keep the current choice in
- *  memory if storage is unavailable. */
 export function browserChoice<T extends string>(key: string, fallback: T, accepts: (value: unknown) => value is T) {
   let unsaved: T | undefined
   const listeners = new Set<() => void>()
@@ -11,7 +9,7 @@ export function browserChoice<T extends string>(key: string, fallback: T, accept
       const value = localStorage.getItem(key)
       if (accepts(value)) return value
     } catch {
-      // Storage can be disabled in a webview.
+      // Webviews can disable localStorage.
     }
     return fallback
   }

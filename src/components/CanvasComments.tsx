@@ -58,7 +58,7 @@ export function CanvasComments({
   )
   const [openThread, setOpenThread] = useState<string | null>(null)
   /* ⇧C hides the pins (an open thread stays); the Comment tool shows them */
-  const pinsShown = useStore((s) => s.viewOptions.comments || s.tool === 'comment')
+  const pinsShown = useStore((s) => s.viewOptions.comments || s.editorMode === 'comment')
   const rootRef = useRef<HTMLDivElement>(null)
   /* a pin being dragged, from this layer or out of a frame: its ghost rides
      the pointer here, above every frame, where no frame surface clips it */

@@ -94,13 +94,14 @@ export function SideRail({
         </Toolbar>
       )}
       <Toolbar
+        data-help-island
         aria-label={t('canvas.help')}
         orientation="vertical"
         className={cn(
           docked ? cn(dockedIsland, 'mt-auto') : cn(island, guest ? 'bottom-3.5' : 'bottom-[60px]'),
           'gap-1.5',
         )}
-        style={islandStyle}
+        style={docked ? undefined : { right: 'var(--help-right)' }}
       >
         {!guest && (
           <ToolbarControl label={t('shell.settings')} onClick={() => navigate('/settings')}>
@@ -136,13 +137,11 @@ export function SideRail({
           </DropdownMenuContent>
         </DropdownMenu>
       </Toolbar>
-      {/* your face stands on its own under the island, as a presence face
-          does: the same account menu the dashboard rail opens, rather than
-          jumping straight into renaming */}
       {!guest && (
         <div
+          data-account-island
           className={cn('grid w-10 place-items-center', docked ? 'mt-1.5' : cn(island, 'bottom-3.5'))}
-          style={islandStyle}
+          style={docked ? undefined : { right: 'var(--account-right)' }}
         >
           <AccountMenu face ringed side="left" align="end" />
         </div>

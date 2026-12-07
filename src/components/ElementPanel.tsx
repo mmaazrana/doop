@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { PageFlow } from './ModePanels'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Frame } from '../../shared/types'
 import { pickedSelectors, useStore } from '../lib/store'
 import {
@@ -17,7 +18,7 @@ import {
   type StylePatch,
 } from '../lib/frameBridge'
 import { ancestorsOf, buildLayerTree, elementHtml, findLayer, layerName, layerText } from '../lib/layers'
-import { replaceLayerHtml, setLayerText } from '../lib/layerEdits'
+import { isLayerLocked, replaceLayerHtml, setLayerText } from '../lib/layerEdits'
 import {
   aspectRatio,
   borderSummary,
@@ -46,7 +47,7 @@ import {
 } from './ui/panel'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
-import { ImageFill } from './ImageFill'
+import { ImageFill, ImagePicker } from './ImageFill'
 import { InteractionsPanel } from './InteractionsPanel'
 import { ComponentSection } from './ComponentSection'
 import { Tooltip } from './ui/tooltip'
@@ -72,6 +73,8 @@ import { api } from '../lib/api'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { BracesIcon, MinusIcon, PlusIcon, StylesIcon } from './ui/icons'
 import type { ColorLibrary, ColorPickerTab } from './ui/color-picker'
+import { FILL_IMAGE, FILL_OPACITY, hasImageOpacity, imagePaintPatch } from '../lib/fillImage'
+import { isGradientPaint } from '../lib/gradient'
 import { parseColor, toHex } from '../lib/colorModel'
 import type { FieldToken } from './ui/property-field'
 import {
@@ -167,6 +170,7 @@ const TEXT_TAGS = new Set([
 ])
 
 export function ElementPanel({
+  onPlay,
   frame,
   selector,
   surface = 'floating',
@@ -175,6 +179,7 @@ export function ElementPanel({
 }: {
   frame: Frame
   selector: string
+  onPlay?: (frameId: string) => void
   surface?: Exclude<PanelSurface, 'inline'>
   className?: string
   /** carries `right`, so it opens beside the Agents panel at the edge */
@@ -190,7 +195,7 @@ export function ElementPanel({
     return selectors.length > 1 ? selectors : null
   })
   const multiple = picks !== null
-  const prototypeMode = useStore((s) => s.prototypeMode)
+  const prototypeMode = useStore((s) => s.editorMode === 'prototype')
   /* Values belong to their element. A newly selected one keeps the previous
      values on screen, inert, until its own read lands (loading placeholders
      only once that takes a while), so old values are never edited and the
@@ -299,7 +304,8 @@ export function ElementPanel({
      and grips in place, and later picks leave it closed until the rail's
      button opens it again */
   function close() {
-    useStore.getState().closeElementPanel()
+    if (prototypeMode) useStore.getState().setPrototypeMode(false)
+    else useStore.getState().closeElementPanel()
   }
 
   const name = node ? layerName(node) : selector.split(' > ').at(-1)
@@ -321,7 +327,10 @@ export function ElementPanel({
           /* the Prototype tab is Prototype mode: picking it (or the tool
              rail's mode switch) turns the canvas connectors on as well */
           useStore.getState().setPrototypeMode(v === 'prototype')
-          if (v !== 'prototype') selectTab(v === 'html' ? 'html' : 'design')
+          if (v !== 'prototype') {
+            useStore.getState().setElementPanelOpen(true)
+            selectTab(v === 'html' ? 'html' : 'design')
+          }
         }}
       >
         <PanelHeader className="pl-2">
@@ -404,6 +413,7 @@ export function ElementPanel({
         <PanelTabPanel value="prototype">
           <PanelBody>
             <InteractionsPanel frame={frame} selector={selector} />
+            {onPlay && <PageFlow onPlay={onPlay} />}
           </PanelBody>
         </PanelTabPanel>
       </PanelTabsRoot>
@@ -775,7 +785,7 @@ function TokenMenu({
 
 /** What the Fill and Stroke sections read: the layer's paint and the inline
  *  values its token bindings sit on. */
-type PaintInfo = Pick<ElementInfo, 'backgroundColor' | 'inline' | 'vector'>
+type PaintInfo = Pick<ElementInfo, 'backgroundColor' | 'backgroundImage' | 'mixBlendMode' | 'inline' | 'vector'>
 
 /** A field bound to a token shows its name (`chip`); the menu beside it
  *  binds one (`menu`). A vector's paint lives on its shapes, so its token
@@ -811,7 +821,6 @@ function useTokenFields<T extends PaintInfo>(
       onPick={(name) => apply(() => ({ [property]: `var(${name})`, ...extra }))}
     />
   )
-  /** the colour picker's Libraries tab for a property: bind a colour token, or make one */
   const library = (property: string, extra: StylePatch = {}): ColorLibrary => ({
     tokens,
     theme,
@@ -825,7 +834,6 @@ function useTokenFields<T extends PaintInfo>(
   return { tokens, theme, bound, chip, menu, library }
 }
 
-/** Makes a colour token; the room sends the new list too, applying it now shows the chip at once. */
 async function createColorToken(canvasId: string, name: string, value: string) {
   const { results, tokens: next } = await api.createTokens(canvasId, [{ name, type: 'color', value }])
   const [result] = results
@@ -851,9 +859,21 @@ function fillPatch(info: PaintInfo, color: string | null, alpha: number): StyleP
   return { fill: rgbToHex(color) ?? color, 'fill-opacity': String(Math.min(1, Math.max(0, alpha))) }
 }
 
-/** Where a hidden fill keeps its paint, as Figma keeps a hidden fill in the
- *  layer: the colour (or `var(--token)`) the fill shows again with. */
 const HIDDEN_FILL = '--doop-hidden-fill'
+
+const HIDDEN_IMAGE = '--doop-hidden-image'
+const backgroundPaint = (info: PaintInfo) =>
+  info.backgroundImage && info.backgroundImage !== 'none' ? info.backgroundImage : ''
+function imageSource(info: PaintInfo) {
+  const visible = backgroundPaint(info)
+  const image = info.inline[HIDDEN_IMAGE] || (visible && (info.inline['background-image'] || visible))
+  return hasImageOpacity(image) ? info.inline[FILL_IMAGE]?.trim() || image : image
+}
+
+function imageOpacity(info: PaintInfo) {
+  const image = info.inline[HIDDEN_IMAGE] || info.inline['background-image'] || ''
+  return hasImageOpacity(image) ? Number(info.inline[FILL_OPACITY] ?? 1) : 1
+}
 
 const rowButton = 'size-[26px] flex-none text-ink-faint hover:bg-paper-deep hover:text-ink'
 
@@ -866,17 +886,25 @@ function hasFillOf(info: PaintInfo) {
   const inline = info.vector ? { ...info.inline, ...info.vector.inline } : info.inline
   return (
     !!hiddenOf(info) ||
+    !!backgroundPaint(info) ||
     fillOf(info).fillAlpha > 0 ||
     !['', 'transparent', 'none'].includes((inline[paint.fill] ?? '').trim())
   )
 }
 
-/** Hiding keeps the bound token, else the colour at its alpha. */
 function hideFill(info: PaintInfo): StylePatch {
   const inline = info.vector ? { ...info.inline, ...info.vector.inline } : info.inline
   const written = (inline[paintProperties(info).fill] ?? '').trim()
   const { fill, fillAlpha } = fillOf(info)
   const kept = aliasOf(written) ? written : fill ? (fillAlpha < 1 ? colorWithAlpha(fill, fillAlpha) : fill) : null
+  const image = !info.vector && backgroundPaint(info)
+  if (image)
+    return {
+      ...clearedOf(info),
+      'background-image': 'none',
+      [HIDDEN_FILL]: kept ?? 'transparent',
+      [HIDDEN_IMAGE]: info.inline['background-image'] || image,
+    }
   return kept ? { ...clearedOf(info), [HIDDEN_FILL]: kept } : {}
 }
 
@@ -889,10 +917,13 @@ function showFill(info: PaintInfo): StylePatch {
     : color
       ? fillPatch(info, toHex(color), color.a)
       : {}
-  return { ...restore, [HIDDEN_FILL]: null }
+  return {
+    ...restore,
+    [HIDDEN_FILL]: null,
+    ...(info.inline[HIDDEN_IMAGE] ? { 'background-image': info.inline[HIDDEN_IMAGE], [HIDDEN_IMAGE]: null } : {}),
+  }
 }
 
-/** The paint a layer's row shows: the kept one while it is hidden. */
 function rowFill(info: PaintInfo) {
   const hidden = hiddenOf(info)
   if (hidden) {
@@ -903,11 +934,6 @@ function rowFill(info: PaintInfo) {
   return { hex: fillAlpha === 0 && fill === '#000000' ? null : fill, alpha: fillAlpha }
 }
 
-/** The Fill section, as Figma's: the paint's colour and opacity, token-bindable
- *  through the picker's Libraries tab, an eye that hides it (the paint is kept,
- *  `HIDDEN_FILL`) and a minus that removes it; + adds one to a layer without.
- *  An image fill shows above when the layer has one. The frame Inspector
- *  shows the same section for the frame's own fill. */
 export function FillSection({
   frame,
   selector,
@@ -923,11 +949,11 @@ export function FillSection({
   selection?: PaintInfo[]
   applyEach?: (patch: (info: PaintInfo) => StylePatch) => void
   apply: (styles: StylePatch) => void
-  /** the colour + adds */
   newFill?: string
 }) {
   const selection = picked ?? [info]
   const t = useT()
+  const gradientGesture = useContext(PropertyScrubContext)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerTab, setPickerTab] = useState<ColorPickerTab>('custom')
   const paint = paintProperties(info)
@@ -948,26 +974,55 @@ export function FillSection({
   const hidden = commonValue(selection, hiddenOf)
   const hiddenAlias = hidden ? aliasOf(hidden) : null
   const hiddenToken = hiddenAlias ? tokens.find((token) => token.name === hiddenAlias) : undefined
+  const imagePaint = backgroundPaint(info)
+  const displayedImage = !picked && (imagePaint || imageSource(info))
+  const imageAlpha = imagePaint ? imageOpacity(info) : rowFill(info).alpha
+  const imageBinding = displayedImage ? aliasOf(imageSource(info)) : null
+  const imageToken = imageBinding && tokens.find((entry) => entry.name === imageBinding)
   const shown = commonValue(selection, (el) => rowFill(el).hex ?? '')
-  const alpha = commonValue(selection, (el) => Math.round(rowFill(el).alpha * 100))
+  const alpha = commonValue(selection, (el) =>
+    Math.round((imageSource(el) ? imageOpacity(el) : rowFill(el).alpha) * 100),
+  )
   const token = !samePaint
     ? undefined
-    : allHidden
-      ? hiddenToken
-        ? fieldToken(hiddenToken, tokens, theme, () =>
-            editPaint(() => ({ [HIDDEN_FILL]: resolveToken(tokens, hiddenToken.name, theme) ?? '#000000' })),
+    : displayedImage
+      ? imageToken
+        ? fieldToken(imageToken, tokens, theme, () =>
+            apply(
+              imagePaintPatch(
+                imagePaint || resolveToken(tokens, imageToken.name, theme) || 'none',
+                1,
+                allHidden ? HIDDEN_IMAGE : 'background-image',
+              ),
+            ),
           )
         : undefined
-      : chip(paint.fill, fillLiteral)
+      : allHidden
+        ? hiddenToken
+          ? fieldToken(hiddenToken, tokens, theme, () =>
+              editPaint(() => ({ [HIDDEN_FILL]: resolveToken(tokens, hiddenToken.name, theme) ?? '#000000' })),
+            )
+          : undefined
+        : chip(paint.fill, fillLiteral)
 
+  const advancedPaint = !picked && !info.vector && !allHidden && info.image?.kind !== 'img'
+  const paintName = displayedImage
+    ? t(isGradientPaint(displayedImage) ? 'colorPicker.gradient' : 'inspector.image')
+    : undefined
   function commitColor(v: string | null, a?: number) {
-    editPaint((item) => {
+    editPaint((item): StylePatch => {
       if (hiddenOf(item)) {
         const keep = a ?? rowFill(item).alpha
-        return { [HIDDEN_FILL]: v ? (keep < 1 ? colorWithAlpha(v, keep) : v) : null }
+        return {
+          [HIDDEN_FILL]: v ? (keep < 1 ? colorWithAlpha(v, keep) : v) : null,
+          ...(item.inline[HIDDEN_IMAGE] ? { ...imagePaintPatch('none', 1), [HIDDEN_IMAGE]: null } : {}),
+        }
       }
       const { fill, fillAlpha } = fillOf(item)
-      return fillPatch(item, v, a ?? (fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha))
+      return {
+        ...(backgroundPaint(item) ? imagePaintPatch('none', 1) : {}),
+        ...fillPatch(item, v, a ?? (fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha)),
+      }
     })
   }
 
@@ -1011,11 +1066,55 @@ export function FillSection({
         <ImageFill key={`${frame.id}:${selector}`} frame={frame} selector={selector} image={info.image} apply={apply} />
       )}
       {hasFill && (
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1.5">
           <div className="flex min-w-0 flex-1 gap-px">
             <ColorField
               label={t('inspector.fillColor')}
               className={cn(!token && 'rounded-r-none')}
+              paint={
+                advancedPaint
+                  ? {
+                      background: imagePaint,
+                      source: imageSource(info),
+                      gesture: gradientGesture,
+                      blend: info.mixBlendMode ?? 'normal',
+                      onBlend: (mode) => apply({ 'mix-blend-mode': mode }),
+                      onBackground: (image) =>
+                        apply({
+                          ...imagePaintPatch(image, imageAlpha),
+                          ...(image === 'none' ? fillPatch(info, shown || newFill, imageAlpha) : {}),
+                          ...(!imagePaint && image !== 'none' ? { 'background-color': 'transparent' } : {}),
+                        }),
+                      imageEditor: (
+                        <ImagePicker
+                          inline
+                          canvasId={frame.canvasId}
+                          src={info.image?.src ?? ''}
+                          onPick={async (resolve) => {
+                            const before = useStore.getState().canvas?.frames.find((item) => item.id === frame.id)
+                            if (!before || isLayerLocked(before, selector))
+                              throw new Error(t('inspector.imageNotEditable'))
+                            const url = await resolve()
+                            if (
+                              useStore.getState().canvas?.frames.find((item) => item.id === frame.id)?.html !==
+                              before.html
+                            )
+                              throw new Error(t('inspector.imageDesignChanged'))
+                            apply({
+                              ...imagePaintPatch('url(' + JSON.stringify(url) + ')', imageAlpha),
+                              ...(!imagePaint ? { 'background-color': 'transparent' } : {}),
+                              'background-size': 'cover',
+                              'background-position': 'center',
+                              'background-repeat': 'no-repeat',
+                            })
+                          }}
+                        />
+                      ),
+                    }
+                  : undefined
+              }
+              paintName={paintName}
+              previewImage={displayedImage || undefined}
               commitPickerOnChange={!!picked}
               value={shown || null}
               alpha={(alpha ?? 100) / 100}
@@ -1028,7 +1127,11 @@ export function FillSection({
                   ? library(
                       allHidden ? HIDDEN_FILL : paint.fill,
                       /* a token carries its own alpha: a vector's earlier fill-opacity goes */
-                      info.vector && !allHidden ? { 'fill-opacity': '1' } : {},
+                      info.vector && !allHidden
+                        ? { 'fill-opacity': '1' }
+                        : displayedImage
+                          ? { ...imagePaintPatch('none', 1), [HIDDEN_IMAGE]: null }
+                          : {},
                     )
                   : undefined
               }
@@ -1049,6 +1152,9 @@ export function FillSection({
                 unit="%"
                 onCommit={(v) =>
                   editPaint((item) => {
+                    const image = imageSource(item)
+                    if (image)
+                      return imagePaintPatch(image, v / 100, hiddenOf(item) ? HIDDEN_IMAGE : 'background-image')
                     if (hiddenOf(item)) {
                       const { hex } = rowFill(item)
                       return hex ? { [HIDDEN_FILL]: colorWithAlpha(hex, v / 100) } : {}
@@ -1082,7 +1188,13 @@ export function FillSection({
               aria-label={t('colorPicker.removeFill')}
               onClick={() => {
                 setPickerOpen(false)
-                editPaint((item) => ({ ...clearedOf(item), [HIDDEN_FILL]: null }))
+                editPaint((item) => ({
+                  ...clearedOf(item),
+                  [HIDDEN_FILL]: null,
+                  ...(backgroundPaint(item) || item.inline[HIDDEN_IMAGE]
+                    ? { ...imagePaintPatch('none', 1), [HIDDEN_IMAGE]: null }
+                    : {}),
+                }))
               }}
             >
               <MinusIcon size="rail" />
@@ -1712,7 +1824,12 @@ function DesignTab({
         )}
       </PropertySection>
       {!textFirst && textSection}
-      <Disclosure label={t('inspector.advanced')} className="px-3 py-2 text-label text-ink-soft">
+      <Disclosure
+        label={t('inspector.advanced')}
+        className="border-b border-line-soft"
+        triggerClassName="grid min-h-9 w-full grid-cols-[1fr_--spacing(5)] px-3 text-label text-ink hover:bg-sub focus-visible:outline-brand focus-visible:-outline-offset-2 data-[state=open]:bg-sub/45 [&>svg]:justify-self-center [&>svg]:rotate-90 [&>svg]:text-ink-soft data-[state=open]:[&>svg]:rotate-270"
+        contentClassName="mt-0 border-t border-line-soft px-3 pt-1 pb-3"
+      >
         <div className="space-y-2">
           {!multiple && (
             <PropertyRow label={t('inspector.rowOrder')}>
@@ -1748,8 +1865,6 @@ function DesignTab({
   )
 }
 
-/** The layer's words in a box of their own, for when typing on the canvas is
- *  awkward. Saves as typing pauses and on leaving; Esc puts the text back. */
 function TextContent({ frame, selector }: { frame: Frame; selector: string }) {
   const t = useT()
   const read = useMemo(() => layerText(frame.html, selector), [frame.html, selector])
@@ -1786,11 +1901,11 @@ function TextContent({ frame, selector }: { frame: Frame; selector: string }) {
   return (
     <div className="mb-2">
       <Textarea
-        variant="well"
+        variant="bare"
         aria-label={t('inspector.textContent')}
         placeholder={t('inspector.textContentPlaceholder')}
         rows={2}
-        className="min-h-[52px] w-full resize-y rounded-[7px] px-2 py-1.5 text-[12px] leading-[1.4]"
+        className="min-h-[52px] w-full resize-y rounded-row bg-sub px-2 py-1.5 font-mono text-caption font-normal focus-visible:ring-1 focus-visible:ring-ink-faint/40 md:text-caption"
         value={draft}
         onFocus={() => setTyping(true)}
         onBlur={() => {
@@ -1806,7 +1921,6 @@ function TextContent({ frame, selector }: { frame: Frame; selector: string }) {
           schedule(e.target.value, HTML_SAVE_DELAY_MS)
         }}
         onKeyDown={(e) => {
-          /* every key is the box's: the canvas's shortcuts (space, ⌫, arrows) stay out */
           e.stopPropagation()
           if (e.key !== 'Escape') return
           e.preventDefault()

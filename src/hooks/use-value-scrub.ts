@@ -9,6 +9,12 @@ function parse(value: string) {
   return lengths.map((part) => ({ number: Number(part![1]), unit: part![2] ?? '' }))
 }
 
+export function stepLength(value: string, delta: number, min = -Infinity) {
+  return parse(value)
+    ?.map((part) => Number(Math.max(min, part.number + delta).toFixed(4)) + part.unit)
+    .join(' ')
+}
+
 /** Capture the pointer on the unit so scrubbing continues outside the field,
  * including over the canvas iframe. A drag keeps its own values: asynchronous
  * inspection replies must not reset the starting point halfway through. */

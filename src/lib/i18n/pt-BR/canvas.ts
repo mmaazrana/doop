@@ -9,6 +9,7 @@ export const canvas: Catalog['canvas'] = {
   toolPath: 'Caminho vetorial',
   toolText: 'Texto',
   toolComment: 'Comentário',
+  toolResolve: 'Resolver comentários',
   toolZoom: 'Zoom',
 
   untitled: 'Sem título',

@@ -226,8 +226,6 @@ function copyAsPng(): boolean {
   return true
 }
 
-/** ⌘S: edits save as they happen, so it says so, or sends at once what is
- *  waiting on the network. */
 function saveNow() {
   if (useSaveStatus.getState().unsaved) retryNow()
   else store().pushNotice(t('actions.savedAutomatically'))

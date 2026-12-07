@@ -1,3 +1,4 @@
+import { InspectorModeTabs } from './ModePanels'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Frame } from '../../shared/types'
 import { useStore } from '../lib/store'
@@ -20,7 +21,16 @@ import { FrameHistoryModal } from './FrameHistoryModal'
 import { FrameApprovalControl } from './FrameApproval'
 import { cn } from '@/lib/utils'
 import { Panel, PanelClose, PanelHeader, type PanelSurface } from './ui/panel'
-import { CopyIcon, DownloadIcon, FrameIcon, LockIcon, RotationIcon } from './ui/icons'
+import {
+  ChevronRightIcon,
+  ClockIcon,
+  CopyIcon,
+  DownloadIcon,
+  FrameIcon,
+  LockIcon,
+  RotationIcon,
+  TrashIcon,
+} from './ui/icons'
 import { Button } from './ui/button'
 import { Spinner } from './ui/toast'
 import { Input } from './ui/input'
@@ -250,6 +260,7 @@ export function Inspector({
       )}
       style={style}
     >
+      {surface !== 'inline' && <InspectorModeTabs />}
       <PanelHeader className="pl-2.5">
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <FrameIcon className="size-3.5 flex-none text-ink-faint" />
@@ -444,34 +455,39 @@ export function Inspector({
           </div>
         </section>
       </div>
-      <footer className="flex flex-none items-center justify-between gap-2 border-t border-line-soft py-2 pr-2 pl-3">
-        <span className="min-w-0 truncate text-[11px] text-ink-faint">
-          {saveState === 'dirty'
-            ? t('inspector.saving')
-            : saveState === 'saved'
-              ? t('inspector.saved')
-              : t('inspector.lastEditBy', { name: frame.updatedBy })}
-        </span>
-        <span className="flex flex-none items-center gap-0.5">
+      <footer className="flex flex-none items-center gap-2 border-t border-line-soft p-1.5">
+        <Button
+          variant="bare"
+          className="min-w-0 flex-1 justify-start gap-2 px-2 py-1.5 text-left text-ink-soft"
+          aria-haspopup="dialog"
+          onClick={() => setHistoryOpen(true)}
+        >
+          <ClockIcon className="size-3.5 text-ink-faint" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-label font-medium">{t('inspector.history')}</span>
+            <span className="block truncate text-caption font-normal text-ink-faint">
+              {saveState === 'dirty'
+                ? t('inspector.saving')
+                : saveState === 'saved'
+                  ? t('inspector.saved')
+                  : t('inspector.lastEditBy', { name: frame.updatedBy })}
+            </span>
+          </span>
+          <ChevronRightIcon className="size-3 text-ink-faint" />
+        </Button>
+        <div className="border-l border-line-soft pl-1">
           <Button
             variant="bare"
-            size="sm"
-            className="h-7 rounded-[7px] px-2 text-[12px] font-normal"
-            onClick={() => setHistoryOpen(true)}
-          >
-            {t('inspector.history')}
-          </Button>
-          <Button
-            variant="bare-danger"
-            size="sm"
-            className="h-7 rounded-[7px] px-2 text-[12px] font-normal"
+            size="icon-sm"
+            className="text-ink-faint hover:bg-accent-ink/10 hover:text-accent-ink focus-visible:text-accent-ink max-md:size-10"
             disabled={!!frame.locked}
-            title={frame.locked ? t('inspector.unlockToDelete') : undefined}
+            aria-label={t('stage.deleteFrame')}
+            title={t(frame.locked ? 'inspector.unlockToDelete' : 'stage.deleteFrame')}
             onClick={() => deleteFrameTracked(frame)}
           >
-            {t('common.delete')}
+            <TrashIcon className="size-3.5" />
           </Button>
-        </span>
+        </div>
       </footer>
       {historyOpen && <FrameHistoryModal frame={frame} onClose={() => setHistoryOpen(false)} />}
     </Panel>
@@ -535,9 +551,13 @@ function FrameFillSection({ frame }: { frame: Frame }) {
     /* the colour is the fill: a gradient over it goes, and a token set
        through the shorthand is unset before the longhand replaces it */
     const patch: StylePatch = {
-      ...(fill?.shorthand && 'background-color' in styles ? { background: null } : {}),
+      ...(fill?.shorthand && 'background-color' in styles && !('--doop-hidden-image' in styles)
+        ? { background: null }
+        : {}),
       ...styles,
-      ...(fill?.overlay && 'background-color' in styles ? { 'background-image': 'none' } : {}),
+      ...(fill?.overlay && 'background-color' in styles && !('background-image' in styles)
+        ? { 'background-image': 'none' }
+        : {}),
     }
     styleElement(frame.id, selector, patch)
       .then(() => readFillInto(latest, frame.id, setRead))
@@ -553,18 +573,11 @@ function FrameFillSection({ frame }: { frame: Frame }) {
     <PropertyScrubContext.Provider
       value={{ onStart: () => scrub('begin'), onEnd: (cancel) => scrub(cancel ? 'cancel' : 'commit') }}
     >
-      <FillSection
-        frame={frame}
-        selector={selector}
-        info={{ backgroundColor: fill.backgroundColor, inline: fill.inline, vector: null, image: fill.image }}
-        apply={apply}
-        newFill="#ffffff"
-      />
+      <FillSection frame={frame} selector={selector} info={{ ...fill, vector: null }} apply={apply} newFill="#ffffff" />
     </PropertyScrubContext.Provider>
   )
 }
 
-/** One titled block of the rail: a section heading over its controls. */
 function InspectorGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-b border-line-soft px-3 py-2">

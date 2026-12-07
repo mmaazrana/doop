@@ -53,7 +53,6 @@ export function AccountMenu({
 }: {
   /** the round presence face the editor's rail wears, instead of the ink square */
   face?: boolean
-  /** the face at 32px in its collar and ring, standing alone on the canvas */
   ringed?: boolean
   side?: React.ComponentProps<typeof DropdownMenuContent>['side']
   align?: React.ComponentProps<typeof DropdownMenuContent>['align']
@@ -78,7 +77,6 @@ export function AccountMenu({
               'hover:bg-transparent focus-visible:ring-ink-faint data-[state=open]:ring-2 data-[state=open]:ring-ink-faint',
             )}
           >
-            {/* ringed keeps the presence face's own collar and hairline ring */}
             <Avatar
               name={name}
               image={image}

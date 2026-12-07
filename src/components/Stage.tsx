@@ -47,8 +47,10 @@ import {
   BoxIcon,
   CircleIcon,
   CommentIcon,
+  ResolveCommentIcon,
   CursorIcon,
   EditModeIcon,
+  LinkIcon,
   FrameIcon,
   HandIcon,
   PrototypeModeIcon,
@@ -175,6 +177,7 @@ const TOOL_ICONS: Record<Tool, React.ReactNode> = {
   hand: <HandIcon />,
   zoom: <ZoomInIcon />,
   comment: <CommentIcon />,
+  resolve: <ResolveCommentIcon />,
   rectangle: <BoxIcon />,
   circle: <CircleIcon />,
   path: <VectorIcon />,
@@ -274,10 +277,19 @@ export function Stage({
   const isMobile = useIsMobile()
   const showRulers = useStore((s) => s.rulers) && !uiHidden && !isMobile
   const tool = useStore((s) => s.tool)
+  const mode = useStore((s) => s.editorMode)
   /* view links get Select and Hand, comment links add the Comment tool */
   const role = useStore(roleOf)
   const readOnly = !roleAllows(role, 'edit')
   const t = useT()
+  const railTools =
+    mode === 'edit'
+      ? TOOLS.filter(({ id }) => id !== 'zoom' && id !== 'comment' && id !== 'resolve' && toolAllowed(id, role))
+      : [
+          TOOLS.find((tool) => tool.id === (mode === 'prototype' ? 'select' : 'comment'))!,
+          ...(mode === 'comment' ? [TOOLS.find((tool) => tool.id === 'resolve')!] : []),
+          TOOLS.find((tool) => tool.id === 'hand')!,
+        ]
   const setTool = useStore((s) => s.setTool)
   const [panning, setPanning] = useState(false)
   /* the selection rectangle being dragged out, in world coordinates */
@@ -1375,28 +1387,36 @@ export function Stage({
           >
             {/* one fill slides between tools; the buttons themselves stay
                 transparent so the pill is the only thing that moves */}
-            <ToolbarHighlight activeKey={tool} className="light:bg-brand" />
-            {TOOLS.filter((entry) => entry.id !== 'comment' && entry.id !== 'zoom' && toolAllowed(entry.id, role)).map(
-              (entry) => (
+            <div className="mode-tools" style={{ '--tool-count': railTools.length } as CSSProperties}>
+              <ToolbarHighlight activeKey={mode + ':' + tool} className="light:bg-brand" />
+              {railTools.map((entry) => (
                 <Tooltip
                   key={entry.id}
-                  label={t('stage.toolTooltip', { label: t(entry.label), key: entry.key })}
+                  label={
+                    entry.key
+                      ? t('stage.toolTooltip', {
+                          label: t(mode === 'prototype' && entry.id === 'select' ? 'modePanels.linkTool' : entry.label),
+                          key: entry.key,
+                        })
+                      : t('stage.quickResolveHint')
+                  }
                   side="right"
                 >
                   <ToolbarButton
-                    aria-label={t(entry.label)}
+                    aria-label={t(mode === 'prototype' && entry.id === 'select' ? 'modePanels.linkTool' : entry.label)}
                     aria-pressed={tool === entry.id}
-                    className="relative z-[1] hover:bg-transparent aria-pressed:text-white dark:aria-pressed:text-ink"
+                    className="relative z-[1] flex-none hover:bg-transparent aria-pressed:text-white dark:aria-pressed:text-ink"
                     onClick={() => setTool(entry.id)}
                   >
-                    {TOOL_ICONS[entry.id]}
+                    <span key={mode} className="grid place-items-center motion-safe:animate-[fade-in_160ms_ease-out]">
+                      {mode === 'prototype' && entry.id === 'select' ? <LinkIcon /> : TOOL_ICONS[entry.id]}
+                    </span>
                   </ToolbarButton>
                 </Tooltip>
-              ),
-            )}
-            {/* the mode well sets itself apart on the rail; phones keep the rule */}
+              ))}
+            </div>
             <ToolbarDivider className="md:hidden" />
-            <ModeSwitch canComment={toolAllowed('comment', role)} />
+            <ModeSwitch canEdit={!readOnly} canComment={toolAllowed('comment', role)} />
           </Toolbar>
         </div>
 
@@ -1435,24 +1455,16 @@ const MODES: { id: Mode; label: PlainMessageKey; icon: React.ReactNode }[] = [
   { id: 'comment', label: 'stage.modeComment', icon: <CommentIcon /> },
 ]
 
-/** The rail's foot: Edit, Prototype or Comment mode. Comment mode is the
- *  Comment tool (C picks it, Esc drops it back to Select); the other two are
- *  `prototypeMode` with any other tool. Radios, not pressed buttons, so the
- *  tool highlight (which follows `aria-pressed`) never lands on them; the
- *  chosen mode wears a ring instead of the sliding fill. Like any radio
- *  group it is one tab stop, and the arrow keys move and pick. The phone
- *  strip has no room for all three at touch size, so it keeps Comment only
- *  (any tool leaves it; Prototype mode moves to the canvas actions sheet). */
-function ModeSwitch({ canComment }: { canComment: boolean }) {
+function ModeSwitch({ canComment, canEdit }: { canComment: boolean; canEdit: boolean }) {
   const t = useT()
-  const mode = useStore((s): Mode => (s.tool === 'comment' ? 'comment' : s.prototypeMode ? 'prototype' : 'edit'))
+  const mode = useStore((s) => s.editorMode)
+  const mobile = useIsMobile()
   const pick = (next: Mode) => {
     const s = useStore.getState()
     if (next === 'comment') return s.setTool('comment')
     s.setPrototypeMode(next === 'prototype')
-    if (s.tool === 'comment') s.setTool('select')
   }
-  const modes = MODES.filter((m) => m.id !== 'comment' || canComment)
+  const modes = MODES.filter((m) => (m.id !== 'comment' || canComment) && (m.id !== 'prototype' || canEdit))
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const step =
       e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0
@@ -1469,19 +1481,24 @@ function ModeSwitch({ canComment }: { canComment: boolean }) {
     <div
       role="radiogroup"
       aria-label={t('stage.canvasMode')}
-      className="flex items-center gap-0.5 md:-mx-[3px] md:mt-1 md:-mb-[3px] md:flex-col md:rounded-[10px] md:bg-well md:p-1"
+      className="relative isolate flex items-center gap-0.5 md:-mx-[3px] md:mt-1 md:-mb-[3px] md:flex-col md:rounded-[10px] md:bg-well md:p-1"
       onKeyDown={onKeyDown}
     >
+      <ToolbarHighlight
+        activeKey={mode}
+        selector='[aria-checked="true"]'
+        className="bg-surface shadow-ring dark:bg-paper-deep dark:shadow-none"
+      />
       {modes.map((m) => (
         <Tooltip key={m.id} label={t(m.label)} side="right">
           <ToolbarButton
             role="radio"
             aria-label={t(m.label)}
             aria-checked={mode === m.id}
-            tabIndex={mode === m.id ? 0 : -1}
+            tabIndex={mode === m.id || (mode === 'edit' && m.id === 'comment' && mobile) ? 0 : -1}
             className={cn(
-              'aria-checked:bg-surface aria-checked:text-ink aria-checked:shadow-ring dark:aria-checked:bg-paper-deep dark:aria-checked:shadow-none',
-              m.id !== 'comment' && 'max-sm:hidden',
+              'relative aria-checked:text-ink aria-checked:hover:bg-transparent',
+              mode === 'edit' && m.id !== 'comment' && 'max-md:hidden',
             )}
             onClick={() => pick(m.id)}
           >

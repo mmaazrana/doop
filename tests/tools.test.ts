@@ -43,6 +43,12 @@ describe('resolvePointerAction', () => {
     )
   })
 
+  it('Resolve leaves unpinned mouse clicks alone and lets touch pan the canvas', () => {
+    expect(resolvePointerAction(mouse({ tool: 'resolve', target: 'frame' }))).toBe('none')
+    expect(resolvePointerAction(mouse({ tool: 'resolve', target: 'background' }))).toBe('none')
+    expect(resolvePointerAction(mouse({ tool: 'resolve', pointerType: 'touch' }))).toBe('pan')
+  })
+
   it('space held is a temporary Hand in every tool', () => {
     for (const { id: tool } of TOOLS) {
       expect(resolvePointerAction(mouse({ tool, target: 'frame', spaceHeld: true }))).toBe('pan')
@@ -92,6 +98,7 @@ describe('toolForKey', () => {
 
   it('maps the drawing shortcuts without conflicts', () => {
     expect(['f', 'R', 'o', 'P', 't'].map(toolForKey)).toEqual(['frame', 'rectangle', 'circle', 'path', 'text'])
-    expect(new Set(TOOLS.map((t) => t.key)).size).toBe(TOOLS.length)
+    const keys = TOOLS.flatMap((tool) => tool.key ?? [])
+    expect(new Set(keys).size).toBe(keys.length)
   })
 })

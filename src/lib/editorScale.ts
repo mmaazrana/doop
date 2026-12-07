@@ -13,7 +13,6 @@ export const { set: setEditorScale, useChoice: useEditorScale } = browserChoice(
   isEditorScale,
 )
 
-/** Convert a pointer's viewport-pixel movement to the control's layout pixels. */
 export function controlScale(element: Element): number {
   return Number(getComputedStyle(element).getPropertyValue('--editor-scale')) || 1
 }

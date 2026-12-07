@@ -89,7 +89,15 @@ function ToolbarDot({ className }: { className: string }) {
  *  changes and whenever the toolbar re-lays out (the rail flips from a row on
  *  phones to a column on desktop). The first measurement is applied without
  *  a transition, so the pill never slides in from the corner on mount. */
-function ToolbarHighlight({ activeKey, className }: { activeKey: string; className?: string }) {
+function ToolbarHighlight({
+  activeKey,
+  className,
+  selector = '[aria-pressed="true"]',
+}: {
+  activeKey: string
+  className?: string
+  selector?: string
+}) {
   const ref = React.useRef<HTMLSpanElement>(null)
   const [ready, setReady] = React.useState(false)
 
@@ -98,8 +106,8 @@ function ToolbarHighlight({ activeKey, className }: { activeKey: string; classNa
     const bar = pill?.parentElement
     if (!pill || !bar) return
     const place = () => {
-      const active = bar.querySelector<HTMLElement>('[aria-pressed="true"]')
-      if (!active) {
+      const active = bar.querySelector<HTMLElement>(selector)
+      if (!active?.offsetParent) {
         pill.style.opacity = '0'
         return
       }
@@ -112,7 +120,7 @@ function ToolbarHighlight({ activeKey, className }: { activeKey: string; classNa
     const observer = new ResizeObserver(place)
     observer.observe(bar)
     return () => observer.disconnect()
-  }, [activeKey])
+  }, [activeKey, selector])
 
   /* arm the transition one frame after the first placement */
   React.useEffect(() => {

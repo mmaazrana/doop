@@ -4,12 +4,8 @@ import { cva, type VariantProps } from 'class-variance-authority'
 
 import { cn } from '@/lib/utils'
 
-/* An on/off setting that applies the moment it flips: an automation running,
-   a notification on. Brand fill when on, a line-grey track when off, and a
-   surface thumb lifted by the ring shadow rather than a border, so it reads in
-   both themes. Radix gives it role="switch", aria-checked and Space/Enter. */
 const switchVariants = cva(
-  'peer group/switch relative inline-flex flex-none cursor-pointer items-center rounded-full transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-brand data-[state=unchecked]:bg-line',
+  'peer group/switch relative inline-flex flex-none cursor-pointer items-center rounded-full transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed data-[state=checked]:bg-brand data-[state=unchecked]:bg-ink-ghost enabled:data-[state=unchecked]:hover:bg-ink-faint disabled:data-[state=unchecked]:bg-line disabled:data-[state=checked]:opacity-50',
   {
     variants: {
       size: {

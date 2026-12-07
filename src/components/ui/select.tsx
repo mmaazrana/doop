@@ -17,21 +17,23 @@ import { CheckIcon, ChevronDownIcon } from './icons'
 
 const Select = SelectPrimitive.Root
 const SelectGroup = SelectPrimitive.Group
+const SelectLabel = SelectPrimitive.Label
 
 function SelectValue(props: React.ComponentProps<typeof SelectPrimitive.Value>) {
   return <SelectPrimitive.Value data-slot="select-value" {...props} />
 }
 
 const selectTriggerVariants = cva(
-  'flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control bg-surface pl-[11px] pr-2.5 text-left font-medium text-ink shadow-ring transition-shadow outline-none select-none hover:shadow-ring-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-60 data-[placeholder]:font-normal data-[placeholder]:text-ink-faint *:data-[slot=select-value]:truncate',
+  'flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control bg-surface pl-[11px] pr-2.5 text-left font-medium text-ink transition-shadow outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-60 data-[placeholder]:font-normal data-[placeholder]:text-ink-faint *:data-[slot=select-value]:truncate',
   {
     variants: {
       size: {
-        sm: 'h-8 text-body',
-        md: 'h-9 text-copy',
+        sm: 'h-8 text-body shadow-ring hover:shadow-ring-hover',
+        md: 'h-9 text-copy shadow-ring hover:shadow-ring-hover',
+        icon: 'size-7 shrink-0 justify-center rounded-[7px] border-0 bg-transparent p-0 text-ink-soft transition-colors hover:text-ink focus-visible:text-ink data-[state=open]:text-ink motion-reduce:transition-none',
         /* the inspector's property well, as `SelectField` draws it */
         field:
-          'h-[26px] gap-1 rounded-[7px] bg-sub px-2 font-sans text-[11.5px] font-normal shadow-none hover:shadow-none dark:[&>svg]:size-2.5',
+          'h-[26px] min-h-[26px] gap-1 rounded-[7px] bg-sub px-2 font-sans text-[11.5px] font-normal shadow-none hover:shadow-none dark:[&>svg]:size-2.5',
       },
     },
     defaultVariants: { size: 'md' },
@@ -52,13 +54,15 @@ function SelectTrigger({
       {...props}
     >
       {children}
-      <SelectPrimitive.Icon asChild>
-        <ChevronDownIcon
-          width={12}
-          height={12}
-          className="flex-none text-ink-faint light:size-3.5 light:stroke-2 light:text-ink-soft"
-        />
-      </SelectPrimitive.Icon>
+      {size !== 'icon' && (
+        <SelectPrimitive.Icon asChild>
+          <ChevronDownIcon
+            width={12}
+            height={12}
+            className="flex-none text-ink-faint light:size-3.5 light:stroke-2 light:text-ink-soft"
+          />
+        </SelectPrimitive.Icon>
+      )}
     </SelectPrimitive.Trigger>
   )
 }
@@ -104,6 +108,7 @@ function SelectItem({ className, children, ...props }: React.ComponentProps<type
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
+      data-value={props.value}
       className={cn(
         'relative flex w-full cursor-pointer items-center gap-2.5 rounded-control py-2 pl-2.5 pr-8 text-body text-ink outline-none select-none data-[disabled]:pointer-events-none data-[highlighted]:bg-sub data-[disabled]:text-ink-faint',
         className,
@@ -132,6 +137,7 @@ export {
   Select,
   SelectContent,
   SelectGroup,
+  SelectLabel,
   SelectItem,
   SelectSeparator,
   SelectTrigger,

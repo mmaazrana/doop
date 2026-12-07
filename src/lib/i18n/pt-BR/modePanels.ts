@@ -1,7 +1,8 @@
 import type { Catalog } from '..'
 
-/** O espaço de propriedades nos modos Protótipo e Comentário. */
 export const modePanels: Catalog['modePanels'] = {
+  linkTool: 'Conectar camadas',
+  flowStart: 'Iniciar fluxo aqui',
   backToEdit: 'Voltar ao modo Edição',
   prototype: 'Protótipo',
   comments: 'Comentários',

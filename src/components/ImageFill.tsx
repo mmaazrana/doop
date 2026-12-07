@@ -122,6 +122,7 @@ export function ImageFill({
  *  what the design looked like before the slow part starts; whatever it throws is shown. */
 export function ImagePicker({
   canvasId,
+  inline = false,
   src,
   label,
   disabled = false,
@@ -130,6 +131,7 @@ export function ImagePicker({
   onClear,
   children,
 }: {
+  inline?: boolean
   canvasId: string
   src: string
   /** the popover's title and the trigger's name, "Image" by default */
@@ -180,6 +182,92 @@ export function ImagePicker({
     }
   }
 
+  const fields = (
+    <div className="space-y-3 p-3">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (draft.trim() && draft.trim() !== src) void pick(draft.trim())
+        }}
+      >
+        <label htmlFor={urlId} className="mb-1.5 block text-caption text-ink-soft">
+          {t('inspector.imageUrl')}
+        </label>
+        <div className="flex items-center gap-1.5">
+          <Input
+            id={urlId}
+            inputSize="sm"
+            aria-label={t('inspector.imageUrl')}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            disabled={!!busy || disabled}
+            spellCheck={false}
+            placeholder="https://…"
+          />
+          <Button
+            type="submit"
+            variant="bare"
+            size="icon-sm"
+            className="size-8 flex-none rounded-row bg-sub"
+            aria-label={t('inspector.applyImageUrl')}
+            title={t('inspector.applyImageUrl')}
+            disabled={!!busy || disabled || !draft.trim() || draft.trim() === src}
+          >
+            <ArrowRightIcon size="rail" />
+          </Button>
+        </div>
+      </form>
+      <Button
+        variant="bare"
+        className="group relative flex h-44 w-full overflow-hidden rounded-control bg-sub p-0"
+        style={{
+          backgroundImage: 'conic-gradient(var(--sub) 25%, var(--surface) 0 50%, var(--sub) 0 75%, var(--surface) 0)',
+          backgroundSize: '16px 16px',
+        }}
+        aria-label={t('inspector.uploadImage')}
+        aria-busy={!!busy || undefined}
+        disabled={!!busy || disabled}
+        onClick={() => input.current?.click()}
+      >
+        {src && <img src={src} alt={t('inspector.currentImage')} className="size-full object-contain" />}
+        <span
+          className={`absolute inset-0 flex items-center justify-center bg-ink/15 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100 ${busy || !src ? 'opacity-100' : 'opacity-0'}`}
+        >
+          <span className="flex items-center gap-1.5 rounded-row bg-surface px-3 py-2 text-label font-medium text-ink shadow-pop">
+            <UploadIcon size="rail" />
+            {busy === 'upload'
+              ? t('inspector.uploading')
+              : busy === 'url'
+                ? t('inspector.loading')
+                : t('inspector.uploadImage')}
+          </span>
+        </span>
+      </Button>
+      {onClear && src && (
+        <Button
+          variant="bare"
+          className="h-7 w-full rounded-row bg-sub text-label font-normal text-ink hover:bg-paper-deep"
+          disabled={!!busy || disabled}
+          onClick={() => {
+            onClear()
+            setOpen(false)
+          }}
+        >
+          {t('inspector.removeImage')}
+        </Button>
+      )}
+      {children && (
+        <fieldset disabled={!!busy || disabled} className="disabled:opacity-50">
+          {children}
+        </fieldset>
+      )}
+      {error && (
+        <p role="alert" className="text-caption text-accent-ink">
+          {error}
+        </p>
+      )}
+    </div>
+  )
   return (
     <>
       <Input
@@ -194,131 +282,54 @@ export function ImagePicker({
           if (file) void pick(file)
         }}
       />
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="bare"
-            className={cn(
-              'h-8 w-full justify-start gap-2 rounded-row bg-sub px-1.5 text-label font-normal text-ink hover:bg-paper-deep data-[state=open]:bg-paper-deep',
-              className,
-            )}
-            aria-label={label ?? t('inspector.imageFill')}
-            title={t('inspector.editImageFill')}
-            disabled={disabled}
-          >
-            <span className="size-5 flex-none overflow-hidden rounded-tag bg-surface">
-              {src && <img src={src} alt="" className="size-full object-cover" />}
-            </span>
-            <span className="truncate">{t('inspector.image')}</span>
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          side="left"
-          align="end"
-          sideOffset={24}
-          aria-label={t('inspector.imageFillSettings')}
-          onEscapeKeyDown={(event) => event.stopPropagation()}
-        >
-          <div className="flex h-10 items-center justify-between border-b border-line-soft px-3">
-            <span className="truncate text-body font-medium">{title}</span>
-            <PopoverClose asChild>
-              <Button
-                variant="bare"
-                size="icon-sm"
-                className="size-6 text-ink-faint"
-                aria-label={t('inspector.closeImageSettings')}
-              >
-                <XIcon size="rail" />
-              </Button>
-            </PopoverClose>
-          </div>
-          <div className="space-y-3 p-3">
-            <form
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (draft.trim() && draft.trim() !== src) void pick(draft.trim())
-              }}
-            >
-              <label htmlFor={urlId} className="mb-1.5 block text-caption text-ink-soft">
-                {t('inspector.imageUrl')}
-              </label>
-              <div className="flex items-center gap-1.5">
-                <Input
-                  id={urlId}
-                  inputSize="sm"
-                  aria-label={t('inspector.imageUrl')}
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  disabled={!!busy || disabled}
-                  spellCheck={false}
-                  placeholder="https://…"
-                />
-                <Button
-                  type="submit"
-                  variant="bare"
-                  size="icon-sm"
-                  className="size-8 flex-none rounded-row bg-sub"
-                  aria-label={t('inspector.applyImageUrl')}
-                  title={t('inspector.applyImageUrl')}
-                  disabled={!!busy || disabled || !draft.trim() || draft.trim() === src}
-                >
-                  <ArrowRightIcon size="rail" />
-                </Button>
-              </div>
-            </form>
+      {inline ? (
+        fields
+      ) : (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
             <Button
               variant="bare"
-              className="group relative flex h-44 w-full overflow-hidden rounded-control bg-sub p-0"
-              style={{
-                backgroundImage:
-                  'conic-gradient(var(--sub) 25%, var(--surface) 0 50%, var(--sub) 0 75%, var(--surface) 0)',
-                backgroundSize: '16px 16px',
-              }}
-              aria-label={t('inspector.uploadImage')}
-              aria-busy={!!busy || undefined}
-              disabled={!!busy || disabled}
-              onClick={() => input.current?.click()}
+              className={cn(
+                'h-8 w-full justify-start gap-2 rounded-row bg-sub px-1.5 text-label font-normal text-ink hover:bg-paper-deep data-[state=open]:bg-paper-deep',
+                className,
+              )}
+              aria-label={label ?? t('inspector.imageFill')}
+              title={t('inspector.editImageFill')}
+              disabled={disabled}
             >
-              {src && <img src={src} alt={t('inspector.currentImage')} className="size-full object-contain" />}
-              <span
-                className={`absolute inset-0 flex items-center justify-center bg-ink/15 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100 ${busy ? 'opacity-100' : 'opacity-0'}`}
-              >
-                <span className="flex items-center gap-1.5 rounded-row bg-surface px-3 py-2 text-label font-medium text-ink shadow-pop">
-                  <UploadIcon size="rail" />
-                  {busy === 'upload'
-                    ? t('inspector.uploading')
-                    : busy === 'url'
-                      ? t('inspector.loading')
-                      : t('inspector.uploadImage')}
-                </span>
+              <span className="size-5 flex-none overflow-hidden rounded-tag bg-surface">
+                {src && <img src={src} alt="" className="size-full object-cover" />}
               </span>
+              <span className="truncate">{t('inspector.image')}</span>
             </Button>
-            {onClear && src && (
-              <Button
-                variant="bare"
-                className="h-7 w-full rounded-row bg-sub text-label font-normal text-ink hover:bg-paper-deep"
-                disabled={!!busy || disabled}
-                onClick={() => {
-                  onClear()
-                  setOpen(false)
-                }}
-              >
-                {t('inspector.removeImage')}
-              </Button>
-            )}
-            {children && (
-              <fieldset disabled={!!busy || disabled} className="disabled:opacity-50">
-                {children}
-              </fieldset>
-            )}
-            {error && (
-              <p role="alert" className="text-caption text-accent-ink">
-                {error}
-              </p>
-            )}
-          </div>
-        </PopoverContent>
-      </Popover>
+          </PopoverTrigger>
+          <PopoverContent
+            side="left"
+            align="end"
+            sideOffset={24}
+            aria-label={t('inspector.imageFillSettings')}
+            onEscapeKeyDown={(event) => {
+              if (event.target instanceof Element && event.target.closest('[role="listbox"]')) event.preventDefault()
+              event.stopPropagation()
+            }}
+          >
+            <div className="flex h-10 items-center justify-between border-b border-line-soft px-3">
+              <span className="truncate text-body font-medium">{title}</span>
+              <PopoverClose asChild>
+                <Button
+                  variant="bare"
+                  size="icon-sm"
+                  className="size-6 text-ink-faint"
+                  aria-label={t('inspector.closeImageSettings')}
+                >
+                  <XIcon size="rail" />
+                </Button>
+              </PopoverClose>
+            </div>
+            {fields}
+          </PopoverContent>
+        </Popover>
+      )}
     </>
   )
 }

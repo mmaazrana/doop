@@ -121,6 +121,8 @@ export interface ElementInfo {
   visibility: string
   clipsContent: boolean
   backgroundColor: string
+  backgroundImage?: string
+  mixBlendMode?: string
   image: { kind: 'img' | 'background'; src: string; size: string; repeat: string } | null
   /** top, right, bottom, left */
   borderWidths: [number | null, number | null, number | null, number | null]
@@ -149,9 +151,7 @@ export interface ElementInfo {
   /** Font faces declared by this frame, including linked web fonts. */
   fontFamilies: string[]
   textAlign: string
-  /** computed `line-height`: `normal` or px */
   lineHeight: string
-  /** computed `letter-spacing`: `normal` or px */
   letterSpacing: string
   direction: string
 }
@@ -415,6 +415,8 @@ export async function styleElement(
 export interface FrameFill {
   selector: 'body' | 'html'
   backgroundColor: string
+  backgroundImage?: string
+  mixBlendMode?: string
   /** a single image fill, edited as an element's is */
   image: ElementInfo['image']
   /** a gradient or layered image painted over the colour */

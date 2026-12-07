@@ -126,17 +126,15 @@ export function InteractionsPanel({ frame, selector }: { frame: Frame; selector:
       </PropertySection>
       {canvas && page && (
         <PropertySection title={t('inspector.flow')}>
-          <PropertyRow label={t('inspector.flowStartRow')}>
-            <span className="flex flex-1 items-center justify-between gap-2 text-caption text-ink-soft">
-              {page.startFrameId === frame.id ? t('inspector.startsHere') : t('inspector.startFlowHere')}
-              <Switch
-                size="sm"
-                aria-label={t('inspector.startFlowHere')}
-                checked={page.startFrameId === frame.id}
-                onCheckedChange={(on) => setFlowStart(canvas.id, page.id, on ? frame.id : null)}
-              />
-            </span>
-          </PropertyRow>
+          <label className="flex min-h-7 cursor-pointer items-center justify-between gap-2 text-label text-ink">
+            {t('modePanels.flowStart')}
+            <Switch
+              size="sm"
+              aria-label={t('inspector.startFlowHere')}
+              checked={page.startFrameId === frame.id}
+              onCheckedChange={(on) => setFlowStart(canvas.id, page.id, on ? frame.id : null)}
+            />
+          </label>
         </PropertySection>
       )}
     </>

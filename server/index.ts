@@ -1410,16 +1410,15 @@ const ROLE_DENIED: Record<CanvasRole, string> = {
   edit: 'you can view this canvas but not edit it — ask the owner for edit access',
 }
 
-/* An @mention hands the resident agent a command that changes frames, so a
-   comment-only visitor may comment but not mention an agent: otherwise the
-   agent would make the edits the link withholds. Answers the 403 itself. */
-/** Why an @agent comment past the meter was posted but not queued; its retry is metered. */
 function waitingForModel(gate: { limit: number }): string {
   return gate.limit > 0
     ? `You've used your ${gate.limit} free Doop Agent runs. Connect a model in Settings → Doop Agent, then retry.`
     : 'The Doop Agent needs a connected model. Connect one in Settings → Doop Agent, then retry.'
 }
 
+/* An @mention hands the resident agent a command that changes frames, so a
+   comment-only visitor may comment but not mention an agent: otherwise the
+   agent would make the edits the link withholds. Answers the 403 itself. */
 function refuseAgentMention(req: express.Request, res: express.Response, canvasId: string, text: string): boolean {
   const canvas = store.getCanvas(canvasId)
   if (!mentionedRole(text, rosterFor(canvas)) || (canvas && canEditCanvas(req.user!.id, canvas))) return false

@@ -36,6 +36,7 @@ const click = (label: string) =>
   act(async () => {
     const b = button(label)
     if (!b) throw new Error(`no button "${label}"`)
+    b.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
     b.click()
   })
 /* a row on the picker opens that agent's steps */
@@ -96,7 +97,7 @@ it('shows Claude Code’s command plus the sign-in step', async () => {
 it('switches the generic MCP screen between browser sign-in and an agent key', async () => {
   await mount('c1')
   await pickAgent('Other MCP client')
-  expect(button('Sign in with a browser')?.getAttribute('aria-pressed')).toBe('true')
+  expect(button('Sign in with a browser')?.getAttribute('aria-selected')).toBe('true')
   expect(text()).toContain('"mcpServers"')
   expect(text()).not.toContain('Bearer dpk_')
 
@@ -136,7 +137,7 @@ it('skips the canvas prompt and the arrival status when opened without a canvas'
 it('explains the local desktop path and keeps file installation as a collapsed fallback', async () => {
   await mount('desktop-canvas')
   await pickAgent('Add Doop to Claude')
-  expect(button('Desktop app')?.getAttribute('aria-pressed')).toBe('true')
+  expect(button('Desktop app')?.getAttribute('aria-selected')).toBe('true')
   const download = document.querySelector<HTMLAnchorElement>('a[download="doop.mcpb"]')
   expect(download?.getAttribute('href')).toBe('/claude-extension/doop.mcpb')
   expect(download?.closest('[data-slot="disclosure"] > [data-state]')?.getAttribute('data-state')).toBe('closed')
@@ -157,7 +158,7 @@ it('defaults to a prefilled Add to Claude link on hosted Doop, without a downloa
   vi.stubGlobal('location', new URL('https://design.example.com'))
   await mount('hosted-canvas')
   await pickAgent('Add Doop to Claude')
-  expect(button('Connect online')?.getAttribute('aria-pressed')).toBe('true')
+  expect(button('Connect online')?.getAttribute('aria-selected')).toBe('true')
   const link = document.querySelector<HTMLAnchorElement>('a[href*="claude.ai"]')!
   const url = new URL(link.href)
   expect(link.textContent).toBe('Add to Claude')

@@ -21,7 +21,6 @@ describe.skipIf(!findBrowserPath())('the Pages and Layers split', () => {
   beforeEach(async () => {
     page = await pages.open()
     await page.setViewport({ width: 1280, height: 800 })
-    // The exact pixel measurements below exercise the original 100% layout.
     await page.evaluateOnNewDocument(() => localStorage.setItem('doop:editor-scale', '100'))
     await openCanvasPage(page, FRAMES, '', { pages: PAGES })
   })

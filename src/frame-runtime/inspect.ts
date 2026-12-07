@@ -2,7 +2,8 @@ import type { ElementInfo, FrameFill } from '../lib/frameBridge'
 import { isLocked, styleTarget } from './dom'
 import { colorAlphaOf, px } from './cssValues'
 import { designRect, elementGeometry, renderedBox, renderScale } from './geometry'
-import { imageFill } from './images'
+import { FILL_IMAGE, FILL_OPACITY } from '../lib/fillImage'
+import { fullBackgroundImage, imageFill } from './images'
 import { isTextBlock, textStyleSummary } from './text'
 import { vectorInfo } from './vector'
 
@@ -54,6 +55,7 @@ export function inspect(selector: unknown): ElementInfo | null {
     const shorthandValue = el.style.getPropertyValue(shorthand)
     if (shorthandValue) inline[shorthand] = shorthandValue
   }
+  rememberBackgroundToken(inline, el.style.background, cs)
   const classes = (el.getAttribute('class') || '').trim().split(/[ ]+/).filter(Boolean)
   let text = ''
   for (let n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3) text += n.nodeValue
@@ -141,6 +143,8 @@ export function inspect(selector: unknown): ElementInfo | null {
     visibility: cs.visibility,
     clipsContent: /^(hidden|clip)$/.test(cs.overflowX) && /^(hidden|clip)$/.test(cs.overflowY),
     backgroundColor: cs.backgroundColor,
+    backgroundImage: fullBackgroundImage(el, cs),
+    mixBlendMode: cs.mixBlendMode,
     image: imageFill(el, cs),
     /* rounded: the crisp-render zoom snaps hairlines to device pixels */
     borderWidths: [
@@ -177,18 +181,23 @@ export function rootFill(): FrameFill {
   const el = body && !(painted(html) && (!painted(body) || !coversFrame(body))) ? body : html
   const cs = getComputedStyle(el)
   const inline: Record<string, string> = {}
+  const image = el.style.getPropertyValue('background-image')
+  if (image) inline['background-image'] = image
   const color = el.style.getPropertyValue('background-color')
   // A token set through the shorthand (background: var(--surface)) leaves
   // the longhand empty: it reads back pending substitution.
   const shorthand = el.style.getPropertyValue('background').trim()
   if (color) inline['background-color'] = color
-  else if (/^var\(\s*--[\w-]+\s*\)$/.test(shorthand)) inline['background-color'] = shorthand
-  // A hidden fill keeps its paint here (the Fill row's eye).
-  const hidden = el.style.getPropertyValue('--doop-hidden-fill')
-  if (hidden) inline['--doop-hidden-fill'] = hidden
+  rememberBackgroundToken(inline, shorthand, cs)
+  for (const name of ['--doop-hidden-fill', '--doop-hidden-image', FILL_IMAGE, FILL_OPACITY]) {
+    const value = el.style.getPropertyValue(name)
+    if (value) inline[name] = value
+  }
   return {
     selector: el === body ? 'body' : 'html',
     backgroundColor: cs.backgroundColor,
+    backgroundImage: fullBackgroundImage(el, cs),
+    mixBlendMode: cs.mixBlendMode,
     image: imageFill(el, cs),
     /* a gradient or layered image over the colour, which a colour edit replaces */
     overlay: cs.backgroundImage !== 'none' && !imageFill(el, cs),
@@ -198,7 +207,13 @@ export function rootFill(): FrameFill {
   }
 }
 
-function painted(el: Element): boolean {
+function rememberBackgroundToken(inline: Record<string, string>, shorthand: string, cs: CSSStyleDeclaration): void {
+  if (/^var\(\s*--[\w-]+\s*\)$/.test(shorthand))
+    inline[cs.backgroundImage === 'none' ? 'background-color' : 'background-image'] = shorthand
+}
+
+function painted(el: HTMLElement): boolean {
+  if (el.style.getPropertyValue('--doop-hidden-fill')) return true
   const cs = getComputedStyle(el)
   return colorAlphaOf(cs.backgroundColor) > 0 || cs.backgroundImage !== 'none'
 }

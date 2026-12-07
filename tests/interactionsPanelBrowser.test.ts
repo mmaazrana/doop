@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
 import { findBrowserPath } from '../server/screenshot'
-import { fixtureUrl, pagePerTest } from './browser'
+import { chooseSelectValue, fixtureUrl, pagePerTest } from './browser'
 import type { Frame } from '../shared/types'
 
 /* the part of tests/fixtures/elementPanel.html's harness this suite drives */
@@ -56,20 +56,20 @@ describe.skipIf(!findBrowserPath())('interactions panel', { timeout: 30_000 }, (
     const tab = await page.waitForSelector('[role="tab"]::-p-text(Prototype)')
     await tab!.click()
     await page.locator('button[aria-label="Add interaction"]').click()
-    await page.waitForFunction(() => !!document.querySelector('select[aria-label="Trigger 1"]'))
-    expect(saved.html).toContain('data-doop-on="click"')
-    expect(saved.html).toContain('data-doop-action="back"')
+    await page.waitForFunction(() => !!document.querySelector('[role="combobox"][aria-label="Trigger 1"]'))
+    await expect.poll(() => saved.html).toContain('data-doop-on="click"')
+    await expect.poll(() => saved.html).toContain('data-doop-action="back"')
 
-    await page.select('select[aria-label="Trigger 1"]', 'key')
+    await chooseSelectValue(page, '[role="combobox"][aria-label="Trigger 1"]', 'key')
     await page.waitForFunction(() => !!document.querySelector('input[aria-label="Key 1"]'))
-    expect(saved.html).toContain('data-doop-on="key:ArrowRight"')
+    await expect.poll(() => saved.html).toContain('data-doop-on="key:ArrowRight"')
 
     await page.evaluate(() => (window as unknown as Harness).elementPanelHarness.undo())
     await page.waitForFunction(() => !document.querySelector('input[aria-label="Key 1"]'))
-    expect(saved.html).toContain('data-doop-on="click"')
+    await expect.poll(() => saved.html).toContain('data-doop-on="click"')
 
     await page.locator('button[aria-label="Remove interaction 1"]').click()
-    await page.waitForFunction(() => !document.querySelector('select[aria-label="Trigger 1"]'))
-    expect(saved.html).not.toContain('data-doop-')
+    await page.waitForFunction(() => !document.querySelector('[role="combobox"][aria-label="Trigger 1"]'))
+    await expect.poll(() => saved.html).not.toContain('data-doop-')
   })
 })

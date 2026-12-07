@@ -12,6 +12,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from './ui/context-menu'
+import { tabChoiceClass, tabWellClass } from './ui/tabs'
 import { cn } from '@/lib/utils'
 import {
   TAB_SHORTCUTS,
@@ -129,7 +130,7 @@ export function DesktopTabs({ path }: { path: string }) {
         const last = rects[rects.length - 1]
         if (!first || !last) return
         d.startScroll = list.scrollLeft
-        d.width = rect.width
+        d.width = rects[1] ? rects[1].left - first.left : rect.width
         d.min = first.left - rect.left
         d.max = last.right - rect.right
         d.mids = rects.filter((_, i) => i !== d.from).map((r) => r.left + r.width / 2 + d.startScroll)
@@ -227,7 +228,10 @@ export function DesktopTabs({ path }: { path: string }) {
         ref={listRef}
         role="tablist"
         aria-label={t('canvas.openCanvases')}
-        className="flex min-w-0 items-end overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className={cn(
+          tabWellClass,
+          'mb-1 min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] empty:hidden [&::-webkit-scrollbar]:hidden',
+        )}
       >
         {tabs.map((tab, index) => {
           const on = tab.id === activeId
@@ -240,8 +244,8 @@ export function DesktopTabs({ path }: { path: string }) {
                   tabIndex={0}
                   title={withShortcut(tab.name, index + 1)}
                   className={cn(
-                    'group relative -mb-px flex h-[36px] min-w-[110px] max-w-[210px] flex-1 basis-[210px] cursor-default select-none items-center gap-1 rounded-t-[9px] border border-b-0 border-transparent pb-[2px] pl-3 pr-1.5 text-[12.5px] text-ink-soft',
-                    on ? 'border-line bg-surface text-ink' : 'transition-colors hover:bg-ink/[0.04]',
+                    tabChoiceClass,
+                    'group relative h-7 min-w-[110px] max-w-[210px] flex-1 basis-[210px] cursor-default gap-1 pr-1.5 pl-3 text-[12.5px] select-none',
                   )}
                   onPointerDown={(e) => onTabPointerDown(e, tab, index)}
                   onClick={() => navigate(`/c/${tab.id}`)}

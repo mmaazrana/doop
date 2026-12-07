@@ -63,7 +63,7 @@ function contains(f: Frame, x: number, y: number) {
  *  hotspot to the frame it opens, a flag on the page's flow start, and — on
  *  the picked element — a handle to drag onto a frame to wire a navigation. */
 export function PrototypeOverlay() {
-  const on = useStore((s) => s.prototypeMode)
+  const on = useStore((s) => s.editorMode === 'prototype')
   const canvas = usePageCanvas()
   const activePageId = useStore((s) => s.activePageId)
   if (!on || !canvas) return null
@@ -76,6 +76,7 @@ function Connectors({ frames, startFrameId }: { frames: Frame[]; startFrameId?: 
   const [scans, setScans] = useState<Record<string, ScannedHotspot[]>>({})
   const zoom = useStore((s) => s.viewport.zoom)
   const picked = useStore((s) => s.selectedElement)
+  const linking = useStore((s) => s.tool === 'select')
   const selectedIds = useStore((s) => s.selectedIds)
   const fullCanvas = useStore((s) => s.canvas)
   const t = useT()
@@ -224,7 +225,7 @@ function Connectors({ frames, startFrameId }: { frames: Frame[]; startFrameId?: 
           <FlowStartIcon size={12} /> {t('panels.protoStart')}
         </div>
       )}
-      {sourceFrame && picked && !isLayerLocked(sourceFrame, picked.selector) && (
+      {linking && sourceFrame && picked && !isLayerLocked(sourceFrame, picked.selector) && (
         <ConnectHandle
           key={`${picked.frameId}:${picked.selector}`}
           frame={sourceFrame}

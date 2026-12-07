@@ -23,7 +23,6 @@ describe.skipIf(!findBrowserPath())('⌥ distances', () => {
     page.setDefaultTimeout(10_000)
     await page.setViewport({ width: 1600, height: 1000 })
     await openCanvasPage(page, [LEFT, RIGHT])
-    // Keep the second frame reachable when selecting the first opens its inspector.
     await page.click('[data-slot="panel"]:has([aria-label="Resize Agents panel"]) [aria-label="Close panel"]')
   })
 

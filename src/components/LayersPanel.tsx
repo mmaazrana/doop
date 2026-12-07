@@ -764,7 +764,7 @@ export function LayersPanel({
       surface={surface}
       resize={resize}
       className={cn(
-        surface === 'floating' && 'top-2.5 bottom-3.5 left-3.5 w-[264px]',
+        surface === 'floating' && 'top-2.5 bottom-3.5 left-2.5 w-[264px]',
         surface === 'docked' && 'left-0 w-[264px] border-r',
       )}
     >
@@ -925,7 +925,7 @@ export function LayersRailToggle({ docked = false }: { docked?: boolean }) {
         'pointer-events-auto absolute z-[35]',
         docked
           ? 'inset-y-0 left-0 w-10 items-center rounded-none border-r border-line-soft shadow-none'
-          : 'top-2.5 left-3.5',
+          : 'top-2.5 left-2.5',
       )}
     >
       <ToolbarControl label={t('panels.layersExpandPanel')} side="right" onClick={() => setLayersOpen(true)}>

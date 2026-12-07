@@ -1,12 +1,9 @@
-import {
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-} from 'react'
+import { IconButton } from './icon-button'
+import { ColorSwatch } from './color-swatch'
+import { DraftInput } from './color-value-input'
+import { NativePickerSelect, PickerPanel, PickerSelect, PickerTab, PickerTabList, PickerTabs } from './picker-controls'
+import { FillPaintEditor, type FillPaint } from './fill-paint'
+import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
@@ -34,37 +31,16 @@ import {
   tokenLabel,
   type DesignToken,
 } from '../../../shared/designTokens'
-import {
-  ArrowLeftIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  EyedropperIcon,
-  GridIcon,
-  ListIcon,
-  PlusIcon,
-  SearchIcon,
-  XIcon,
-} from './icons'
-
-/* The colour picker, as Figma's: a Custom tab (saturation and brightness
-   area, hue and opacity sliders, the eyedropper, the value in a chosen
-   notation, the page's colours) and a Libraries tab (the canvas's colour
-   tokens, searchable, as a list or a grid). Drags report `start`, `move`
-   and `end`, so the field can preview them as one gesture and save once;
-   anything else (a typed value, a swatch, a key) is a `commit`. */
+import { ArrowLeftIcon, CheckIcon, EyedropperIcon, GridIcon, ListIcon, PlusIcon, SearchIcon, XIcon } from './icons'
 
 export type ColorPhase = 'start' | 'move' | 'end' | 'commit'
 export type ColorPickerTab = 'custom' | 'libraries'
 
-/** The colour tokens a field can bind, and how it binds or makes one. */
 export interface ColorLibrary {
   tokens: readonly DesignToken[]
-  /** the frame's theme: swatches show the token as that theme resolves it */
   theme?: string
-  /** the token the field is bound to now */
   bound?: string
   onPick: (name: string) => void
-  /** makes a colour token and binds the field to it */
   onCreate?: (name: string, value: string) => Promise<void>
 }
 
@@ -89,7 +65,7 @@ function remember(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
   } catch {
-    /* private mode: the choice just doesn't stick */
+    /* Private browsing can deny localStorage writes. */
   }
 }
 
@@ -99,6 +75,7 @@ type EyeDropperCtor = new () => { open(): Promise<{ sRGBHex: string }> }
 const eyeDropper = () => (window as { EyeDropper?: EyeDropperCtor }).EyeDropper
 
 export function ColorPicker({
+  paint,
   value,
   alpha,
   library,
@@ -107,9 +84,8 @@ export function ColorPicker({
   onChange,
   onClose,
 }: {
-  /** `#rrggbb`, or null for none (the picker starts from white) */
+  paint?: FillPaint
   value: string | null
-  /** given, the picker edits opacity too */
   alpha?: number
   library?: ColorLibrary
   tab: ColorPickerTab
@@ -120,46 +96,37 @@ export function ColorPicker({
   const t = useT()
   const [creating, setCreating] = useState(false)
   const shown = tab === 'libraries' && library ? 'libraries' : 'custom'
+  const solid = <CustomTab value={value} alpha={alpha} library={library} onChange={onChange} />
   return (
-    <div className="flex w-full flex-col" aria-label={t('colorPicker.dialog')}>
+    <PickerTabs
+      value={shown}
+      onValueChange={(id) => onTabChange(id as ColorPickerTab)}
+      className="flex w-full flex-col"
+      aria-label={t('colorPicker.dialog')}
+    >
       <div className="flex h-11 items-center gap-1 border-b border-line-soft px-2">
         {creating ? (
           <span className="pl-1.5 text-label font-medium text-ink">{t('colorPicker.newToken')}</span>
         ) : (
-          <div role="tablist" className="flex gap-0.5 rounded-[10px] bg-well p-0.5">
-            {(['custom', 'libraries'] as const)
-              .filter((id) => id === 'custom' || library)
-              .map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={shown === id}
-                  onClick={() => onTabChange(id)}
-                  className={cn(
-                    'h-6 rounded-[8px] px-2.5 text-label text-ink-faint transition-colors hover:text-ink',
-                    shown === id && 'bg-surface font-medium text-ink shadow-ring dark:bg-paper-deep dark:shadow-none',
-                  )}
-                >
-                  {t(`colorPicker.${id}`)}
-                </button>
-              ))}
-          </div>
+          <PickerTabList aria-label={t('colorPicker.dialog')}>
+            <PickerTab value="custom">{t('colorPicker.custom')}</PickerTab>
+            {library && <PickerTab value="libraries">{t('colorPicker.libraries')}</PickerTab>}
+          </PickerTabList>
         )}
         <span className="flex-1" />
         {library?.onCreate && !creating && (
-          <IconBtn label={t('colorPicker.createToken')} onClick={() => setCreating(true)}>
+          <IconButton className="size-7" aria-label={t('colorPicker.createToken')} onClick={() => setCreating(true)}>
             <PlusIcon size="rail" />
-          </IconBtn>
+          </IconButton>
         )}
         {creating ? (
-          <IconBtn label={t('colorPicker.back')} onClick={() => setCreating(false)}>
+          <IconButton className="size-7" aria-label={t('colorPicker.back')} onClick={() => setCreating(false)}>
             <ArrowLeftIcon size="rail" />
-          </IconBtn>
+          </IconButton>
         ) : (
-          <IconBtn label={t('colorPicker.close')} onClick={onClose}>
+          <IconButton className="size-7" aria-label={t('colorPicker.close')} onClick={onClose}>
             <XIcon size="rail" />
-          </IconBtn>
+          </IconButton>
         )}
       </div>
       {creating && library?.onCreate ? (
@@ -168,44 +135,27 @@ export function ColorPicker({
           color={cssColor({ ...(parseColor(value) ?? { r: 255, g: 255, b: 255, a: 1 }), a: alpha ?? 1 })}
           onDone={() => setCreating(false)}
         />
-      ) : shown === 'libraries' && library ? (
-        <LibraryTab library={library} />
       ) : (
-        <CustomTab value={value} alpha={alpha} library={library} onChange={onChange} />
+        <>
+          <PickerPanel value="custom">
+            {paint ? (
+              <FillPaintEditor paint={paint} color={value} StopColorPicker={CustomTab}>
+                {solid}
+              </FillPaintEditor>
+            ) : (
+              solid
+            )}
+          </PickerPanel>
+          {library && (
+            <PickerPanel value="libraries">
+              <LibraryTab library={library} />
+            </PickerPanel>
+          )}
+        </>
       )}
-    </div>
+    </PickerTabs>
   )
 }
-
-function IconBtn({
-  label,
-  onClick,
-  pressed,
-  children,
-}: {
-  label: string
-  onClick: () => void
-  pressed?: boolean
-  children: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      onClick={onClick}
-      className={cn(
-        'grid size-7 flex-none place-items-center rounded-[7px] text-ink-soft hover:bg-paper-deep hover:text-ink',
-        pressed && 'bg-paper-deep text-ink',
-      )}
-    >
-      {children}
-    </button>
-  )
-}
-
-/* ---------------------------------------------------------------- Custom */
 
 function fromProps(value: string | null, alpha: number | undefined, hue: number): Hsva {
   const rgb = parseColor(value) ?? { r: 255, g: 255, b: 255, a: 1 }
@@ -228,8 +178,6 @@ function CustomTab({
   const [dragging, setDragging] = useState(false)
   const incoming = `${value}|${alpha}`
   const [seen, setSeen] = useState(incoming)
-  /* a new value from outside (an undo, a teammate) moves the picker, unless
-     it is the one this picker just sent, which would lose the hue of a grey */
   if (seen !== incoming) {
     setSeen(incoming)
     if (!dragging) {
@@ -269,8 +217,9 @@ function CustomTab({
       </div>
       <div className="flex items-center gap-2 px-3 pt-3">
         {Dropper && (
-          <IconBtn
-            label={t('colorPicker.eyedropper')}
+          <IconButton
+            className="size-7"
+            aria-label={t('colorPicker.eyedropper')}
             onClick={() => {
               new Dropper()
                 .open()
@@ -279,12 +228,12 @@ function CustomTab({
                   if (picked) emitRgba({ ...picked, a: hsv.a })
                 })
                 .catch(() => {
-                  /* Esc closes the eyedropper: nothing picked */
+                  /* EyeDropper rejects its promise on Escape. */
                 })
             }}
           >
             <EyedropperIcon size="rail" />
-          </IconBtn>
+          </IconButton>
         )}
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
           <Slider
@@ -322,7 +271,12 @@ function CustomTab({
           )}
         </div>
       </div>
-      <ValueRow color={rgb} hue={hsv.h} withAlpha={alpha !== undefined} onCommit={emitRgba} />
+      <ValueRow
+        color={rgb}
+        hue={hsv.h}
+        withAlpha={alpha !== undefined}
+        onCommit={(color, hue) => emit(rgbToHsv(color, hue ?? hsv.h), 'commit')}
+      />
       <Swatches library={library} onPick={(color) => emitRgba(alpha === undefined ? { ...color, a: 1 } : color)} />
     </div>
   )
@@ -334,7 +288,6 @@ interface Drag {
   end: () => void
 }
 
-/** Pointer-captured dragging over a box, reported as fractions of it. */
 function usePointerDrag(
   onStart: (x: number, y: number) => void,
   onMove: (x: number, y: number) => void,
@@ -372,7 +325,6 @@ function usePointerDrag(
   }
 }
 
-/** Arrow keys step a value; Shift steps ten times as far. */
 function arrowStep(e: KeyboardEvent, step: number): [number, number] | null {
   const by = e.shiftKey ? step * 10 : step
   const map: Record<string, [number, number]> = {
@@ -491,60 +443,10 @@ function Slider({
       style={track}
     >
       <span className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)]" />
-      {/* the thumb stays inside the track at both ends, as Figma's does */}
       <span className="absolute inset-y-0 right-1.5 left-1.5">
         <Thumb className="top-1/2 size-3.5" color={thumb} style={{ left: `${value * 100}%` }} />
       </span>
     </div>
-  )
-}
-
-const fieldCls =
-  'h-7 min-w-0 rounded-[7px] bg-sub px-2 font-mono text-[11px] text-ink outline-none focus:bg-surface focus:shadow-elevation-1-focus'
-
-/** One text field that commits on Enter or blur and takes a new value from outside while untouched. */
-function DraftInput({
-  value,
-  label,
-  className,
-  onCommit,
-}: {
-  value: string
-  label: string
-  className?: string
-  onCommit: (text: string) => boolean
-}) {
-  const [draft, setDraft] = useState(value)
-  const [typed, setTyped] = useState(false)
-  const [seen, setSeen] = useState(value)
-  if (seen !== value) {
-    setSeen(value)
-    if (!typed) setDraft(value)
-  }
-  function commit() {
-    if (typed && !onCommit(draft)) setDraft(value)
-    setTyped(false)
-  }
-  return (
-    <input
-      aria-label={label}
-      className={cn(fieldCls, className)}
-      value={draft}
-      spellCheck={false}
-      onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => {
-        setTyped(true)
-        setDraft(e.target.value)
-      }}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur()
-        else if (e.key === 'Escape') {
-          setTyped(false)
-          setDraft(value)
-        }
-      }}
-    />
   )
 }
 
@@ -563,7 +465,7 @@ function ValueRow({
   color: Rgba
   hue: number
   withAlpha: boolean
-  onCommit: (color: Rgba) => void
+  onCommit: (color: Rgba, hue?: number) => void
 }) {
   const t = useT()
   const [model, setModel] = useState<ColorModel>(() => stored(MODEL_KEY, COLOR_MODELS, 'hex'))
@@ -573,28 +475,17 @@ function ValueRow({
   }
   return (
     <div className="flex items-center gap-1.5 px-3 pt-3 pb-3">
-      <span className="relative flex-none">
-        <select
-          aria-label={t('colorPicker.model')}
-          className="h-7 w-[62px] appearance-none rounded-[7px] bg-transparent pr-5 pl-2 text-label text-ink shadow-ring outline-none"
-          value={model}
-          onChange={(e) => {
-            const next = e.target.value as ColorModel
-            setModel(next)
-            remember(MODEL_KEY, next)
-          }}
-        >
-          {COLOR_MODELS.map((m) => (
-            <option key={m} value={m}>
-              {t(`colorPicker.${m}`)}
-            </option>
-          ))}
-        </select>
-        <ChevronDownIcon
-          size={10}
-          className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 text-ink-faint"
-        />
-      </span>
+      <NativePickerSelect
+        label={t('colorPicker.model')}
+        className="w-[62px] flex-none"
+        value={model}
+        options={COLOR_MODELS}
+        labelFor={(item) => t(`colorPicker.${item}`)}
+        onChange={(next) => {
+          setModel(next)
+          remember(MODEL_KEY, next)
+        }}
+      />
       <div className="flex min-w-0 flex-1 gap-px overflow-hidden rounded-[7px]">
         {model === 'hex' && (
           <DraftInput
@@ -602,9 +493,11 @@ function ValueRow({
             className="flex-1 rounded-none uppercase"
             value={toHex(color).slice(1)}
             onCommit={(text) => {
-              const next = parseColor(`#${text.trim().replace(/^#/, '')}`)
+              const hex = text.trim().replace(/^#/, '')
+              const next = parseColor(`#${hex}`)
               if (!next) return false
-              onCommit({ ...next, a: text.trim().replace(/^#/, '').length > 6 ? next.a : color.a })
+              const includesAlpha = hex.length === 4 || hex.length === 8
+              onCommit({ ...next, a: includesAlpha && withAlpha ? next.a : color.a })
               return true
             }}
           />
@@ -626,6 +519,7 @@ function ValueRow({
           model !== 'css' &&
           channelsFor(model, color, hue).map((n, i, all) => (
             <DraftInput
+              max={CHANNEL_MAX[model][i]}
               key={`${model}-${i}`}
               label={t(CHANNEL_LABELS[model][i]!)}
               className="w-0 flex-1 rounded-none px-1 text-center"
@@ -635,13 +529,14 @@ function ValueRow({
                 if (v === null) return false
                 const values = all.slice()
                 values[i] = Math.min(CHANNEL_MAX[model][i]!, Math.max(0, v))
-                onCommit(fromChannels(model, values, color.a))
+                onCommit(fromChannels(model, values, color.a), model === 'rgb' ? undefined : values[0])
                 return true
               }}
             />
           ))}
         {withAlpha && model !== 'css' && (
           <DraftInput
+            max={100}
             label={t('colorPicker.opacity')}
             className="w-[46px] flex-none rounded-none px-1.5 text-right"
             value={`${Math.round(color.a * 100)}%`}
@@ -661,7 +556,6 @@ function ValueRow({
 function Swatches({ library, onPick }: { library?: ColorLibrary; onPick: (color: Rgba) => void }) {
   const t = useT()
   const [source, setSource] = useState<'page' | 'tokens'>('page')
-  /* read once per open: a page's source is only scanned while the picker shows */
   const [page] = useState(() => pageColors())
   const tokens = library ? sortTokens(library.tokens.filter((token) => token.type === 'color')) : []
   const colors =
@@ -675,21 +569,14 @@ function Swatches({ library, onPick }: { library?: ColorLibrary; onPick: (color:
       : page.map((css) => ({ key: css, label: css.toUpperCase(), css, pick: () => onPick(parseColor(css)!) }))
   return (
     <div className="border-t border-line-soft px-3 pt-2.5 pb-3">
-      <span className="relative block">
-        <select
-          aria-label={t('colorPicker.swatchSource')}
-          className="h-7 w-full appearance-none rounded-[7px] bg-transparent px-2 text-label text-ink shadow-ring outline-none"
-          value={source}
-          onChange={(e) => setSource(e.target.value as 'page' | 'tokens')}
-        >
-          <option value="page">{t('colorPicker.onThisPage')}</option>
-          {library && <option value="tokens">{t('colorPicker.tokens')}</option>}
-        </select>
-        <ChevronDownIcon
-          size={10}
-          className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-ink-faint"
-        />
-      </span>
+      <PickerSelect<'page' | 'tokens'>
+        label={t('colorPicker.swatchSource')}
+        value={source}
+        className="w-full"
+        options={library ? ['page', 'tokens'] : ['page']}
+        labelFor={(item) => t(item === 'page' ? 'colorPicker.onThisPage' : 'colorPicker.tokens')}
+        onChange={setSource}
+      />
       {colors.length === 0 ? (
         <p className="pt-2.5 text-caption text-ink-faint">
           {source === 'tokens' ? t('colorPicker.noTokens') : t('colorPicker.noPageColors')}
@@ -724,20 +611,15 @@ function SwatchButton({
       aria-pressed={selected}
       onClick={onClick}
       className={cn(
-        'relative aspect-square w-full overflow-hidden rounded-[5px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.1)] outline-none hover:ring-2 hover:ring-line focus-visible:ring-2 focus-visible:ring-brand',
+        'aspect-square w-full rounded-tag outline-none hover:ring-2 hover:ring-line focus-visible:ring-2 focus-visible:ring-brand',
         selected && 'ring-2 ring-brand',
       )}
-      style={CHECKER}
     >
-      <span className="absolute inset-0" style={{ background: css }} />
+      <ColorSwatch color={css} className="size-full" />
     </button>
   )
 }
 
-/* ------------------------------------------------------------- Libraries */
-
-/** Token groups by the first word of the name (`brand-500` under `brand`),
- *  as Figma groups variables by their path; a word only one token has is no group. */
 function groupTokens(tokens: readonly DesignToken[]): { group: string; tokens: DesignToken[] }[] {
   const first = (token: DesignToken) => tokenLabel(token.name).split(/[-_]/)[0] ?? ''
   const counts = new Map<string, number>()
@@ -780,12 +662,24 @@ function LibraryTab({ library }: { library: ColorLibrary }) {
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <IconBtn label={t('colorPicker.listView')} pressed={view === 'list'} onClick={() => pickView('list')}>
+        <IconButton
+          className="size-7"
+          aria-label={t('colorPicker.listView')}
+          on={view === 'list'}
+          aria-pressed={view === 'list'}
+          onClick={() => pickView('list')}
+        >
           <ListIcon size="rail" />
-        </IconBtn>
-        <IconBtn label={t('colorPicker.gridView')} pressed={view === 'grid'} onClick={() => pickView('grid')}>
+        </IconButton>
+        <IconButton
+          className="size-7"
+          aria-label={t('colorPicker.gridView')}
+          on={view === 'grid'}
+          aria-pressed={view === 'grid'}
+          onClick={() => pickView('grid')}
+        >
           <GridIcon size="rail" />
-        </IconBtn>
+        </IconButton>
       </div>
       <div className="h-[398px] overflow-y-auto px-2 pt-1 pb-2">
         {colors.length === 0 ? (

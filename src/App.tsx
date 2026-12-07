@@ -172,9 +172,7 @@ export function App() {
       </>
     )
 
-  /* signed out on a canvas link: the canvas itself, or its prototype, read-only, as long as
-     the owner shared it by link (server: guestCanvasRole); a private one
-     refuses the join and lands on the sign-in form below, at the same URL */
+  /* The room checks guestCanvasRole before serving either guest route. */
   const guestPrototype = path.match(/^\/c\/([^/]+)\/proto\/?$/)?.[1]
   if (!session && guestPrototype && !signInRequired && !guestAuth)
     return <PrototypePage canvasId={guestPrototype} key={guestPrototype} guest />

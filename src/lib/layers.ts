@@ -256,8 +256,6 @@ function find(doc: Document, selector: string): Element | null {
   }
 }
 
-/* inline formatting a plain-text edit may flatten; anything else (an icon, a
-   nested block) would be lost, so such a layer is edited on the canvas */
 const FLATTENED = new Set([
   'BR',
   'SPAN',
@@ -277,13 +275,10 @@ const FLATTENED = new Set([
 
 export interface LayerText {
   text: string
-  /** formatting inside it that setting the text replaces */
   formatted: boolean
-  /** markup inside it that a plain text cannot keep */
   locked: boolean
 }
 
-/** A layer's text as it reads, a `<br>` as a line break. */
 export function layerText(html: string, selector: string): LayerText | null {
   const el = find(parse(html), selector)
   if (!el) return null
@@ -305,7 +300,6 @@ export function layerText(html: string, selector: string): LayerText | null {
   return { text, formatted, locked }
 }
 
-/** The document with the layer's content set to plain text, lines split by `<br>`. */
 export function withLayerText(html: string, selector: string, text: string): string | null {
   const doc = parse(html)
   const el = find(doc, selector)

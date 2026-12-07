@@ -1,3 +1,5 @@
+import { FILL_IMAGE, hasImageOpacity } from '../lib/fillImage'
+import { isGradientPaint } from '../lib/gradient'
 import type { ElementInfo } from '../lib/frameBridge'
 import { isLocked, styleTarget } from './dom'
 import { px } from './cssValues'
@@ -9,13 +11,21 @@ import { endStyleEdit, flushStyleSave, styleEdit } from './styles'
 
 export type ImageFill = NonNullable<ElementInfo['image']>
 
-export function imageFill(el: Element, cs: CSSStyleDeclaration): ImageFill | null {
+export function fullBackgroundImage(el: HTMLElement | SVGElement, cs: CSSStyleDeclaration): string {
+  return hasImageOpacity(el.style.backgroundImage)
+    ? cs.getPropertyValue(FILL_IMAGE).trim() || cs.backgroundImage
+    : cs.backgroundImage
+}
+
+export function imageFill(el: HTMLElement | SVGElement, cs: CSSStyleDeclaration): ImageFill | null {
   if (el.tagName === 'IMG') {
     const img = el as HTMLImageElement
     return { kind: 'img', src: img.currentSrc || img.src || '', size: cs.objectFit, repeat: 'no-repeat' }
   }
   // A single CSS image fill; leave gradients and layered backgrounds intact.
-  const match = cs.backgroundImage.match(/^url\("([^"]*)"\)$/)
+  const image = fullBackgroundImage(el, cs)
+  if (isGradientPaint(image)) return null
+  const match = image.match(/^url\("([^"]*)"\)$/)
   return match ? { kind: 'background', src: match[1]!, size: cs.backgroundSize, repeat: cs.backgroundRepeat } : null
 }
 
@@ -68,7 +78,8 @@ export function replaceImage(
     }
     img.src = url
   } else {
-    el.style.setProperty('background-image', 'url(' + JSON.stringify(url) + ')', 'important')
+    const property = hasImageOpacity(el.style.backgroundImage) ? FILL_IMAGE : 'background-image'
+    el.style.setProperty(property, 'url(' + JSON.stringify(url) + ')', 'important')
   }
   postEdited(true)
   return true

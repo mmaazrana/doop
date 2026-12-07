@@ -5,15 +5,22 @@ import { flowStartFrame, prototypeLinks, targetsFrame, type PrototypeLink } from
 import { useStore } from '../lib/store'
 import { setFlowStart } from '../lib/prototype'
 import { PROTO_SCALINGS, readProtoScaling, saveProtoScaling, type ProtoScaling } from '../lib/prototypePlayer'
-import { buildLayerTree, findLayer, layerName } from '../lib/layers'
 import { cn } from '../lib/utils'
 import { useT, type PlainMessageKey } from '../lib/i18n'
-import { Panel, PanelBody, PanelClose, PanelHeader, type PanelSurface } from './ui/panel'
+import {
+  Panel,
+  PanelBody,
+  PanelClose,
+  PanelHeader,
+  PanelTabsRoot,
+  PanelTab,
+  PanelTabs,
+  type PanelSurface,
+} from './ui/panel'
 import { PropertyRow, PropertySection, SelectField } from './ui/property-field'
 import { Button } from './ui/button'
 import { Switch } from './ui/switch'
 import { CommentIcon, PlayIcon, PrototypeModeIcon } from './ui/icons'
-import { InteractionsPanel } from './InteractionsPanel'
 import { CommentsPanel } from './CommentsPanel'
 
 const SCALING_LABEL: Record<ProtoScaling, PlainMessageKey> = {
@@ -24,22 +31,45 @@ const SCALING_LABEL: Record<ProtoScaling, PlainMessageKey> = {
   fill: 'panels.protoScaleFill',
 }
 
-/** Back to Edit mode: the Select tool, connectors off. */
 function leaveMode() {
   const s = useStore.getState()
   s.setPrototypeMode(false)
-  if (s.tool === 'comment') s.setTool('select')
+}
+
+export function InspectorModeTabs({ prototype = false }: { prototype?: boolean }) {
+  const t = useT()
+  return (
+    <PanelTabsRoot
+      className="flex-none items-start border-b border-line-soft px-2 py-1.5"
+      value={prototype ? 'prototype' : 'design'}
+      onValueChange={(tab) => {
+        const s = useStore.getState()
+        if (tab === 'design' && prototype) {
+          if (s.selectedId) s.setInspectorOpen(true)
+          else s.setPagePanelOpen(true)
+        }
+        s.setPrototypeMode(tab === 'prototype')
+      }}
+    >
+      <PanelTabs aria-label={t('stage.canvasMode')}>
+        <PanelTab value="design">{t('inspector.tabDesign')}</PanelTab>
+        <PanelTab value="prototype">{t('inspector.tabPrototype')}</PanelTab>
+      </PanelTabs>
+    </PanelTabsRoot>
+  )
 }
 
 function ModePanel({
   title,
   icon,
+  prototype = false,
   surface,
   style,
   children,
 }: {
   title: string
   icon: ReactNode
+  prototype?: boolean
   surface: PanelSurface
   style?: CSSProperties
   children: ReactNode
@@ -54,6 +84,7 @@ function ModePanel({
       )}
       style={style}
     >
+      {prototype && <InspectorModeTabs prototype />}
       <PanelHeader className="pl-2.5">
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-label text-ink">
           <span className="flex-none text-ink-faint [&_svg]:size-3.5">{icon}</span>
@@ -66,17 +97,13 @@ function ModePanel({
   )
 }
 
-/** The properties slot in Prototype mode: a picked layer's interactions, a
- *  frame's place in the flow, and the page's flow and player settings. */
 export function PrototypeModePanel({
   frame,
-  selector,
   surface = 'floating',
   style,
   onPlay,
 }: {
   frame: Frame | null
-  selector: string | null
   surface?: PanelSurface
   style?: CSSProperties
   onPlay: (frameId: string) => void
@@ -84,31 +111,19 @@ export function PrototypeModePanel({
   const t = useT()
   const canvas = useStore((s) => s.canvas)
   const activePageId = useStore((s) => s.activePageId)
-  const layer = useMemo(
-    () => (frame && selector ? findLayer(buildLayerTree(frame.html), selector) : null),
-    [frame, selector],
-  )
   if (!canvas) return null
   const page = canvasPages(canvas).find((p) => p.id === activePageId) ?? canvasPages(canvas)[0]!
   return (
-    <ModePanel title={t('modePanels.prototype')} icon={<PrototypeModeIcon />} surface={surface} style={style}>
+    <ModePanel prototype title={t('modePanels.prototype')} icon={<PrototypeModeIcon />} surface={surface} style={style}>
       <PanelBody>
-        {frame && selector ? (
-          <>
-            <p className="truncate border-b border-line-soft px-3 py-2 text-body font-medium text-ink">
-              {layer ? layerName(layer) : selector.split(' > ').at(-1)}
-              <small className="ml-1.5 text-caption font-normal text-ink-faint">{frame.name}</small>
-            </p>
-            <InteractionsPanel frame={frame} selector={selector} />
-          </>
-        ) : frame ? (
+        {frame ? (
           <FrameFlow canvas={canvas} pageId={page.id} frame={frame} onPlay={onPlay} />
         ) : (
           <p className="border-b border-line-soft px-3 py-2.5 text-caption text-ink-faint">
             {t('modePanels.protoHint')}
           </p>
         )}
-        <PageFlow canvas={canvas} pageId={page.id} pageName={page.name} onPlay={onPlay} />
+        <PageFlow onPlay={onPlay} />
       </PanelBody>
     </ModePanel>
   )
@@ -141,19 +156,17 @@ function FrameFlow({
   return (
     <>
       <PropertySection title={frame.name}>
-        <PropertyRow label={t('inspector.flowStartRow')}>
-          <span className="flex flex-1 items-center justify-between gap-2 text-caption text-ink-soft">
-            {page?.startFrameId === frame.id ? t('inspector.startsHere') : t('inspector.startFlowHere')}
-            <Switch
-              size="sm"
-              aria-label={t('inspector.startFlowHere')}
-              checked={page?.startFrameId === frame.id}
-              onCheckedChange={(on) => setFlowStart(canvas.id, pageId, on ? frame.id : null)}
-            />
-          </span>
-        </PropertyRow>
+        <label className="flex min-h-7 cursor-pointer items-center justify-between gap-2 text-label text-ink">
+          {t('modePanels.flowStart')}
+          <Switch
+            size="sm"
+            aria-label={t('inspector.startFlowHere')}
+            checked={page?.startFrameId === frame.id}
+            onCheckedChange={(on) => setFlowStart(canvas.id, pageId, on ? frame.id : null)}
+          />
+        </label>
         <Button variant="solid" size="sm" className="mt-1 w-full gap-1.5" onClick={() => onPlay(frame.id)}>
-          <PlayIcon className="size-3" />
+          <PlayIcon className="size-3.5 fill-none" strokeWidth={1.8} />
           {t('modePanels.playFromFrame')}
         </Button>
       </PropertySection>
@@ -215,7 +228,16 @@ function LinkList({
   )
 }
 
-function PageFlow({
+export function PageFlow({ onPlay }: { onPlay: (frameId: string) => void }) {
+  const canvas = useStore((s) => s.canvas)
+  const activePageId = useStore((s) => s.activePageId)
+  if (!canvas) return null
+  const pages = canvasPages(canvas)
+  const page = pages.find((p) => p.id === activePageId) ?? pages[0]!
+  return <PageFlowSettings canvas={canvas} pageId={page.id} pageName={page.name} onPlay={onPlay} />
+}
+
+function PageFlowSettings({
   canvas,
   pageId,
   pageName,
@@ -257,7 +279,7 @@ function PageFlow({
           }}
         />
       </PropertyRow>
-      <p className="text-caption text-ink-faint">{t('modePanels.linkCount', { count: links.length })}</p>
+      <p className="my-2.5 text-caption text-ink-faint">{t('modePanels.linkCount', { count: links.length })}</p>
       <Button
         variant="primary"
         size="sm"
@@ -265,19 +287,21 @@ function PageFlow({
         disabled={!start}
         onClick={() => start && onPlay(start.id)}
       >
-        <PlayIcon className="size-3" />
+        <PlayIcon className="size-3.5 fill-none" strokeWidth={1.8} />
         {t('modePanels.play')}
       </Button>
     </PropertySection>
   )
 }
 
-/** The properties slot in Comment mode: the page's threads, open or resolved. */
 export function CommentModePanel({ surface = 'floating', style }: { surface?: PanelSurface; style?: CSSProperties }) {
   const t = useT()
+  const resolving = useStore((s) => s.tool === 'resolve')
   return (
     <ModePanel title={t('modePanels.comments')} icon={<CommentIcon />} surface={surface} style={style}>
-      <p className="border-b border-line-soft px-3 py-2 text-caption text-ink-faint">{t('modePanels.commentHint')}</p>
+      <p className="border-b border-line-soft px-3 py-2 text-caption text-ink-faint">
+        {t(resolving ? 'stage.quickResolveHint' : 'modePanels.commentHint')}
+      </p>
       <div className="flex min-h-0 flex-1 flex-col">
         <CommentsPanel />
       </div>

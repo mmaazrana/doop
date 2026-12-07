@@ -15,13 +15,7 @@ import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { trackExport } from '../lib/exportEvents'
 
-/**
- * The top bar's Export: the page's frames as a checklist (the canvas
- * selection pre-checked, or every visible frame when nothing is selected), bound
- * into one PDF, a vector page per frame. The pages follow reading order,
- * which the checklist shows and numbers; the outcome lands in the canvas
- * toast. A frame's own PNG and JPG live in its context menu.
- */
+/** PDF export follows the reading order shown in the checklist. */
 export function ExportModal({
   frames,
   initialSelection,

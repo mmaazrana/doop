@@ -5,14 +5,14 @@
 import type { PlainMessageKey } from './i18n'
 
 export type DrawingTool = 'rectangle' | 'circle' | 'path' | 'text' | 'frame'
-export type Tool = 'select' | 'hand' | 'zoom' | 'comment' | DrawingTool
+export type Tool = 'select' | 'hand' | 'zoom' | 'comment' | 'resolve' | DrawingTool
 
 export function isDrawingTool(tool: Tool): tool is DrawingTool {
   return tool === 'rectangle' || tool === 'circle' || tool === 'path' || tool === 'text' || tool === 'frame'
 }
 
 /** `label` is a message key: translate it where the tool is drawn. */
-export const TOOLS: { id: Tool; label: PlainMessageKey; key: string }[] = [
+export const TOOLS: { id: Tool; label: PlainMessageKey; key?: string }[] = [
   { id: 'select', label: 'canvas.toolSelect', key: 'V' },
   { id: 'hand', label: 'canvas.toolHand', key: 'H' },
   { id: 'frame', label: 'canvas.toolFrame', key: 'F' },
@@ -21,6 +21,7 @@ export const TOOLS: { id: Tool; label: PlainMessageKey; key: string }[] = [
   { id: 'path', label: 'canvas.toolPath', key: 'P' },
   { id: 'text', label: 'canvas.toolText', key: 'T' },
   { id: 'comment', label: 'canvas.toolComment', key: 'C' },
+  { id: 'resolve', label: 'canvas.toolResolve' },
   /* only while Z is held, no rail button (Stage.tsx) */
   { id: 'zoom', label: 'canvas.toolZoom', key: 'Z' },
 ]
@@ -59,6 +60,7 @@ export function resolvePointerAction({ tool, target, button, pointerType, spaceH
   if (button !== 0) return 'none'
   if (tool === 'hand' || spaceHeld) return 'pan'
   if (tool === 'zoom') return 'zoom'
+  if (tool === 'resolve') return pointerType === 'touch' ? 'pan' : 'none'
   if (isDrawingTool(tool)) return 'draw'
   /* a finger on the background pans: touch has no space bar, and one-finger
      pan is how phones move around. The Comment tool is the exception — a tap
@@ -74,6 +76,6 @@ export function resolvePointerAction({ tool, target, button, pointerType, spaceH
 
 /** The tool a bare key press picks, or null when the key is not a tool key. */
 export function toolForKey(key: string): Tool | null {
-  const found = TOOLS.find((t) => t.key.toLowerCase() === key.toLowerCase())
+  const found = TOOLS.find((t) => t.key?.toLowerCase() === key.toLowerCase())
   return found?.id ?? null
 }

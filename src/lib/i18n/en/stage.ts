@@ -146,5 +146,8 @@ export const stage = {
   mentionAgents: 'Agents',
   replyPanelPlaceholder: 'Reply… @doop to ask the agent',
   replyTo: 'Reply to {name}',
+  quickResolveHint: 'Click a pin or an open thread to resolve it',
+  resolvePin: 'Resolve comment by {name}: {text}',
+  resolveFailed: 'Couldn’t resolve this thread. Try again.',
   markResolved: 'Mark this thread as resolved',
 } as const

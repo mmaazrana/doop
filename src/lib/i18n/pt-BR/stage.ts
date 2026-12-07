@@ -146,5 +146,8 @@ export const stage: Catalog['stage'] = {
   mentionAgents: 'Agentes',
   replyPanelPlaceholder: 'Responder… @doop para chamar o agente',
   replyTo: 'Responder a {name}',
+  quickResolveHint: 'Clique em um marcador ou em uma conversa aberta para resolvê-la',
+  resolvePin: 'Resolver comentário de {name}: {text}',
+  resolveFailed: 'Não foi possível resolver esta conversa. Tente novamente.',
   markResolved: 'Marcar esta conversa como resolvida',
 }

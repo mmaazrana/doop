@@ -1511,7 +1511,7 @@ export const resolveComment = atomic(function resolveComment(
   return undefined
 })
 
-/** Open a resolved thread again: its root only, so agent requests in it that were done stay done. */
+/** Reopen only the root: resolved replies must stay out of the agent queue. */
 export function reopenComment(commentId: string, by: string): ElementComment | undefined {
   const found = findComment(commentId)
   const root = found?.parentId ? findComment(found.parentId) : found

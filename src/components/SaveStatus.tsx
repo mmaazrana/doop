@@ -5,12 +5,9 @@ import { useT } from '@/lib/i18n'
 import { retryNow, useSaveStatus } from '@/lib/saveStatus'
 import { useStore } from '@/lib/store'
 
-/** Edits waiting on the network, as Figma shows them: a toast that stays until
- *  they land (they are sent again in the background meanwhile), "All changes
- *  saved" once they have, and the browser's leave warning while they wait. */
 export function useSaveStatusNotices(): boolean {
   const t = useT()
-  const unsaved = useSaveStatus((s) => s.unsaved > 0)
+  const unsaved = useSaveStatus((s) => s.unsaved)
 
   useEffect(
     () =>
@@ -43,8 +40,6 @@ export function UnsavedToast() {
   )
 }
 
-/** True once the room has been gone a moment after having been there: a blip
- *  shows nothing, and the first connection is not a reconnection. */
 export function useReconnecting(connected: boolean): boolean {
   const [joined, setJoined] = useState(connected)
   const [late, setLate] = useState(false)

@@ -1,3 +1,4 @@
+import type { FillPaint } from './fill-paint'
 import {
   createContext,
   useContext,
@@ -13,10 +14,13 @@ import { flushSync } from 'react-dom'
 
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
-import { useValueScrub } from '@/hooks/use-value-scrub'
+import { useValueScrub, stepLength } from '@/hooks/use-value-scrub'
 import { slidePosition, useValueSlide } from '@/hooks/use-value-slide'
-import { ChevronDownIcon, UnlinkIcon } from './icons'
+import { ColorSwatch } from './color-swatch'
+import { UnlinkIcon } from './icons'
 import { ColorPicker, type ColorLibrary, type ColorPhase, type ColorPickerTab } from './color-picker'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from './select'
+import { usePickerSide } from './picker-controls'
 import { Popover, PopoverAnchor, PopoverContent } from './popover'
 
 /* The dense property controls of an inspector rail: a 26px row with a label
@@ -42,7 +46,6 @@ const scrubIconCls = 'self-stretch -ml-2 w-[22px] pl-2 cursor-ew-resize touch-no
  *  after the new value instead of replacing it. The returned `onSelect`
  *  tracks the selection; `onChange` forgets it, so a typed key is never
  *  selected and typed over by the next. */
-/** Esc drops what was typed and leaves the field; the canvas's own Esc (deselect) never sees it. */
 function leaveOnEscape(e: KeyboardEvent<HTMLInputElement>, reset: () => void): boolean {
   if (e.key !== 'Escape') return false
   e.preventDefault()
@@ -436,6 +439,15 @@ export function TextField({
             })
           )
             return
+          if (scrubbable && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            const next = stepLength(draft, (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1), min)
+            if (next !== undefined) {
+              e.preventDefault()
+              setTyped(false)
+              setDraft(next)
+              onCommit(next)
+            }
+          }
           if (mixed && !draft && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
           if (e.key === 'Enter') e.currentTarget.blur()
         }}
@@ -496,13 +508,13 @@ export function SelectField<T extends string>({
   disabled?: boolean
   /** null shows `placeholder` (a mixed value) until an option is picked */
   value: T | null
-  /* consecutive options sharing a `group` render under one <optgroup> */
   options: { value: T; label: string; group?: string }[]
   label?: string
   placeholder?: string
   className?: string
   onChange: (v: T) => void
 }) {
+  const [open, setOpen] = useState(false)
   const runs: { group?: string; options: typeof options }[] = []
   for (const o of options) {
     const last = runs.at(-1)
@@ -510,50 +522,49 @@ export function SelectField<T extends string>({
     else runs.push({ group: o.group, options: [o] })
   }
   const items = (list: typeof options) =>
-    list.map((o) => (
-      <option key={o.value} value={o.value}>
-        {o.label}
-      </option>
-    ))
+    list
+      .filter((option) => option.value !== '')
+      .map((option) => (
+        <SelectItem key={option.value} value={option.value}>
+          {option.label}
+        </SelectItem>
+      ))
   return (
-    <span className={cn(fieldCls, 'relative font-sans text-[11.5px]', className)}>
-      <select
-        aria-label={label}
-        className="w-full min-w-0 appearance-none bg-transparent pr-3 text-ink outline-none disabled:opacity-50"
-        value={value ?? ''}
-        disabled={disabled}
-        /* a native select only ever reports one of the options it was given */
-        onChange={(e) => e.target.value !== '' && onChange(e.target.value as T)}
+    <Select
+      open={open}
+      onOpenChange={setOpen}
+      value={value ?? ''}
+      disabled={disabled}
+      onValueChange={(next) => onChange(next as T)}
+    >
+      <SelectTrigger size="field" aria-label={label} value={value ?? ''} className={cn('flex-1', className)}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent
+        onEscapeKeyDown={(event) => {
+          event.stopPropagation()
+          setOpen(false)
+        }}
       >
-        {value === null && (
-          <option value="" disabled>
-            {placeholder}
-          </option>
-        )}
         {runs.map((run, i) =>
           run.group ? (
-            <optgroup key={`${run.group}-${i}`} label={run.group}>
+            <SelectGroup key={i}>
+              <SelectLabel className="px-2.5 py-1.5 text-caption text-ink-soft">{run.group}</SelectLabel>
               {items(run.options)}
-            </optgroup>
+            </SelectGroup>
           ) : (
             items(run.options)
           ),
         )}
-      </select>
-      <ChevronDownIcon
-        width={10}
-        height={10}
-        className="pointer-events-none absolute right-[7px] text-ink-faint light:size-3.5 light:stroke-2 light:text-ink-soft"
-      />
-    </span>
+      </SelectContent>
+    </Select>
   )
 }
 
-/** Swatch + hex. Typing a hex commits; clearing the text removes the
- *  colour. The swatch opens the colour picker (Figma's: Custom and, given a
- *  `library`, Libraries), whose drags preview as one gesture when the panel
- *  provides one (PropertyScrubContext) and otherwise save on release. */
 export function ColorField({
+  paint,
+  paintName,
+  previewImage,
   value,
   alpha,
   label,
@@ -572,7 +583,9 @@ export function ColorField({
   onCommit,
 }: {
   value: string | null
-  /** given, the picker edits opacity too and commits it as the second argument */
+  paint?: FillPaint
+  paintName?: string
+  previewImage?: string
   alpha?: number
   label?: string
   mixed?: boolean
@@ -580,14 +593,10 @@ export function ColorField({
   /** shown for a null value in place of "none" (a mixed colour) */
   placeholder?: string
   className?: string
-  /** a control after the hex */
   trailing?: ReactNode
   token?: FieldToken
-  /** the colour tokens the picker's Libraries tab offers */
   library?: ColorLibrary
-  /** a hidden fill: shown faded */
   dimmed?: boolean
-  /** the picker, controlled (a section's tokens button opens it on Libraries) */
   open?: boolean
   onOpenChange?: (open: boolean) => void
   tab?: ColorPickerTab
@@ -601,12 +610,14 @@ export function ColorField({
   const [typed, setTyped] = useState(false)
   const selection = useWholeSelection(input, draft)
   const [seen, setSeen] = useState(shown)
+  const pickerContent = useRef<HTMLDivElement>(null)
   const [openState, setOpenState] = useState(false)
   const [tabState, setTabState] = useState<ColorPickerTab>('custom')
+  const anchor = useRef<HTMLDivElement>(null)
   const open = openProp ?? openState
+  const side = usePickerSide(open, anchor, 20)
   const tab = tabProp ?? tabState
   const gesture = useContext(PropertyScrubContext)
-  /* without a gesture to preview in, a drag's last colour is saved on release */
   const pending = useRef<{ hex: string; alpha: number } | null>(null)
   if (seen !== shown) {
     setSeen(shown)
@@ -652,11 +663,11 @@ export function ColorField({
       else if (last) onCommit(last.hex, last.alpha)
     } else pending.current = next
   }
-  const swatch = token ? (token.swatch ?? 'transparent') : value ? colorCss(value, alpha) : 'transparent'
+  const swatch = token ? token.swatch : value ? colorCss(value, alpha) : undefined
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
-        <div className={cn(fieldCls, 'gap-1.5', dimmed && 'text-ink-faint', className)}>
+        <div ref={anchor} className={cn(fieldCls, 'gap-1.5', dimmed && 'text-ink-faint', className)}>
           <button
             type="button"
             aria-label={label ? t('inspector.pickLabel', { label: label.toLowerCase() }) : t('inspector.pickColour')}
@@ -667,12 +678,11 @@ export function ColorField({
               setOpen(!open)
             }}
             className={cn(
-              'relative size-3.5 flex-none cursor-pointer overflow-hidden rounded-[3px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)] outline-none focus-visible:ring-2 focus-visible:ring-brand',
+              'size-3.5 flex-none cursor-pointer rounded-tag outline-none focus-visible:ring-2 focus-visible:ring-brand',
               dimmed && 'opacity-40',
             )}
-            style={SWATCH_CHECKER}
           >
-            <span className="absolute inset-0" style={{ background: swatch }} />
+            <ColorSwatch color={swatch} image={previewImage} opacity={alpha} className="size-full" />
           </button>
           {token ? (
             <TokenChip
@@ -696,7 +706,7 @@ export function ColorField({
                 trailing && 'group-hover:pr-5',
               )}
               value={draft}
-              placeholder={placeholder ?? t('inspector.colorNone')}
+              placeholder={paintName || placeholder || t('inspector.colorNone')}
               onSelect={selection.onSelect}
               onChange={(e) => {
                 selection.onChange()
@@ -725,36 +735,34 @@ export function ColorField({
         </div>
       </PopoverAnchor>
       <PopoverContent
-        side="left"
+        side={side}
         align="start"
-        sideOffset={20}
+        sideOffset={side === 'left' ? 20 : 8}
         className="w-[240px] overflow-x-hidden p-0"
-        /* the canvas's own shortcuts (arrows nudge, ⌫ deletes) stay out of the picker */
         onKeyDown={(e) => e.stopPropagation()}
-        /* Esc closes the picker and nothing else: the canvas would drop the selection */
-        onEscapeKeyDown={(e) => e.stopPropagation()}
+        onEscapeKeyDown={(e) => {
+          if (pickerContent.current?.querySelector('[role="combobox"][aria-expanded="true"]')) e.preventDefault()
+          e.stopPropagation()
+        }}
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
-        <ColorPicker
-          value={value}
-          alpha={alpha}
-          library={library}
-          tab={tab}
-          onTabChange={setTab}
-          onChange={pick}
-          onClose={() => setOpen(false)}
-        />
+        <div ref={pickerContent}>
+          <ColorPicker
+            paint={paint}
+            value={value}
+            alpha={alpha}
+            library={library}
+            tab={tab}
+            onTabChange={setTab}
+            onChange={pick}
+            onClose={() => setOpen(false)}
+          />
+        </div>
       </PopoverContent>
     </Popover>
   )
 }
 
-const SWATCH_CHECKER = {
-  backgroundImage: 'conic-gradient(#d4d4d4 25%, #fff 0 50%, #d4d4d4 0 75%, #fff 0)',
-  backgroundSize: '6px 6px',
-}
-
-/** A field's swatch: its hex at its alpha. */
 function colorCss(hex: string, alpha: number | undefined): string {
   if (alpha === undefined || alpha >= 1) return hex
   const n = parseInt(hex.slice(1), 16)

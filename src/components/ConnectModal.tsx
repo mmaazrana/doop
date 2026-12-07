@@ -13,6 +13,7 @@ import { CursorInstall } from './CursorInstall'
 import { CodexInstall } from './CodexInstall'
 import { AppIcon, type AppIconBrand } from './ui/brand-mark'
 import { Button } from './ui/button'
+import { PanelTab, PanelTabs, PanelTabsRoot } from './ui/panel'
 import { ChoiceList, ChoiceRow } from './ui/choice-list'
 import { CodeBlock } from './ui/code-block'
 import { Disclosure } from './ui/collapsible'
@@ -546,19 +547,15 @@ function MethodSwitch<T extends string>({
   options: { id: T; label: string }[]
 }) {
   return (
-    <div className="mt-5 flex gap-2" role="group" aria-label={label}>
-      {options.map((option) => (
-        <Button
-          key={option.id}
-          size="sm"
-          variant={value === option.id ? 'solid' : 'ghost'}
-          aria-pressed={value === option.id}
-          onClick={() => onChange(option.id)}
-        >
-          {option.label}
-        </Button>
-      ))}
-    </div>
+    <PanelTabsRoot value={value} onValueChange={(next) => onChange(next as T)} className="mt-5 items-start">
+      <PanelTabs aria-label={label}>
+        {options.map((option) => (
+          <PanelTab key={option.id} value={option.id}>
+            {option.label}
+          </PanelTab>
+        ))}
+      </PanelTabs>
+    </PanelTabsRoot>
   )
 }
 

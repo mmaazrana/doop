@@ -28,7 +28,7 @@ describe.skipIf(!findBrowserPath())('zoom to selection with the panels open', ()
   async function openArea() {
     return page.evaluate(() => ({
       left: document.querySelector('[aria-label="Canvas tools"]')!.getBoundingClientRect().right,
-      right: document.querySelector('[aria-label="Account"]')!.getBoundingClientRect().left,
+      right: document.querySelector('[data-account-island]')!.getBoundingClientRect().left,
     }))
   }
 
@@ -77,7 +77,6 @@ describe.skipIf(!findBrowserPath())('zoom to selection with the panels open', ()
       const r = el.getBoundingClientRect()
       return { left: r.left, right: r.right, top: r.top }
     })
-    /* the columns and the scaled bar meet the stage on all three edges */
     const barBottom = await page.$eval('[data-slot="top-bar"]', (el) => el.getBoundingClientRect().bottom)
     expect(Math.abs(stage.left - area.left)).toBeLessThanOrEqual(1)
     expect(Math.abs(stage.right - area.right)).toBeLessThanOrEqual(1)

@@ -393,7 +393,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
           )}
         >
           <span
-            className="flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-[6px] pr-1 pl-2 text-[12px] text-ink-soft shadow-ring"
+            className="flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-[6px] border border-ink-faint/20 bg-sub/60 pr-1 pl-2 text-[12px] text-ink-soft"
             title={
               chip.scope.additionalTargets
                 ? chip.label

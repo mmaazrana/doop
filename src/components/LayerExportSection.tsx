@@ -22,7 +22,7 @@ export function LayerExportSection({ frame, target }: { frame: Frame; target: El
   return (
     <PropertySection title={t('inspector.groupExport')}>
       <div className="grid gap-1.5">
-        <ExportOptions value={settings} onChange={setExportSettings} />
+        <ExportOptions value={settings} onChange={setExportSettings} compact />
         <Button
           variant="bare"
           className={cn(actionClass, 'min-w-0 gap-1.5')}

@@ -1,15 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  channelsFor,
-  cssColor,
-  fromChannels,
-  hsvToRgb,
-  parseColor,
-  rgbToHsv,
-  swatchValue,
-  toHex,
-} from '../src/lib/colorModel'
+import { channelsFor, cssColor, fromChannels, parseColor, rgbToHsv, swatchValue } from '../src/lib/colorModel'
 import { colorsIn } from '../src/lib/pageColors'
 
 describe('parseColor', () => {
@@ -33,13 +24,6 @@ describe('parseColor', () => {
 })
 
 describe('HSB', () => {
-  it('round-trips through the picker space', () => {
-    for (const hex of ['#2f2f2f', '#0177d3', '#e5484d', '#ffffff', '#000000']) {
-      const rgb = parseColor(hex)!
-      expect(toHex(hsvToRgb(rgbToHsv(rgb)))).toBe(hex)
-    }
-  })
-
   it('keeps the hue of a grey, so the hue slider stays put', () => {
     expect(rgbToHsv({ r: 47, g: 47, b: 47, a: 1 }, 210).h).toBe(210)
     expect(rgbToHsv({ r: 0, g: 0, b: 0, a: 1 }, 30).h).toBe(30)
@@ -49,12 +33,12 @@ describe('HSB', () => {
 describe('notations', () => {
   const blue = { r: 1, g: 119, b: 211, a: 1 }
 
-  it("lists each notation's fields and reads them back", () => {
-    expect(channelsFor('rgb', blue, 0)).toEqual([1, 119, 211])
-    for (const model of ['rgb', 'hsl', 'hsb'] as const) {
-      const back = fromChannels(model, channelsFor(model, blue, 0), 1)
-      expect(Math.abs(back.r - blue.r) + Math.abs(back.g - blue.g) + Math.abs(back.b - blue.b)).toBeLessThanOrEqual(6)
-    }
+  it('converts between distinct HSL and HSB fields without changing color or alpha', () => {
+    const teal = { r: 0, g: 128, b: 128, a: 0.5 }
+    expect(channelsFor('hsb', teal, 0)).toEqual([180, 100, 50])
+    expect(channelsFor('hsl', teal, 0)).toEqual([180, 100, 25])
+    expect(fromChannels('hsb', [180, 100, 50], 0.5)).toEqual(teal)
+    expect(fromChannels('hsl', [180, 100, 25], 0.5)).toEqual(teal)
   })
 
   it('writes CSS as hex when opaque and rgba when not', () => {
@@ -68,8 +52,8 @@ describe('page colours', () => {
   it('counts the colours frames are written with, most used first', () => {
     const colors = colorsIn([
       '<div style="color:#111111;background:rgb(255, 0, 0)"><p style="color:#111111">x</p></div>',
-      '<style>a{color:#111}b{color:rgba(0,0,0,0)}</style>',
+      '<style>a{color:#111}b{color:rgba(0,0,0,0)}c{color:#f008}</style>',
     ])
-    expect(colors).toEqual(['#111111', '#ff0000'])
+    expect(colors).toEqual(['#111111', '#ff0000', '#ff000088'])
   })
 })

@@ -10,7 +10,6 @@ function Toast({
   status = false,
   ...props
 }: React.ComponentProps<'div'> & {
-  /** a connection or save state: small, centred at the bottom on every screen */
   status?: boolean
 }) {
   return (

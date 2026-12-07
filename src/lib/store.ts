@@ -127,7 +127,7 @@ export interface State {
   uiHidden: boolean
   /** Prototype mode: the element panel shows its Interactions tab and the
    *  stage draws each interaction's connector to its target frame */
-  prototypeMode: boolean
+  editorMode: 'edit' | 'prototype' | 'comment'
   viewport: Viewport
   /** live alignment guide lines while a frame drag is snapped to a neighbour */
   snapGuides: SnapGuide[]
@@ -419,7 +419,7 @@ export const useStore = create<State>((set, get) => ({
   layersOpen: readFlag(LAYERS_OPEN_KEY, true),
   layersTab: 'layers',
   uiHidden: false,
-  prototypeMode: false,
+  editorMode: 'edit',
   viewport: { x: 0, y: 0, zoom: 1 },
   snapGuides: [],
   rulers: readFlag(RULERS_KEY, false),
@@ -819,7 +819,13 @@ export const useStore = create<State>((set, get) => ({
         : { selectedIds: ids, selectedId, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
     })
   },
-  setTool: (tool) => set((s) => (toolAllowed(tool, roleOf(s)) ? { tool } : {})),
+  setTool: (tool) =>
+    set((s) => {
+      if (!toolAllowed(tool, roleOf(s))) return {}
+      if (tool === 'comment' || tool === 'resolve') return { tool, editorMode: 'comment' }
+      if (isDrawingTool(tool) || (tool === 'select' && s.editorMode === 'comment')) return { tool, editorMode: 'edit' }
+      return { tool }
+    }),
   setRole: (role) =>
     set((s) => {
       if (!s.canvas) return {}
@@ -827,6 +833,10 @@ export const useStore = create<State>((set, get) => ({
       return {
         canvas: { ...s.canvas, role },
         tool: toolAllowed(s.tool, role) ? s.tool : 'select',
+        editorMode:
+          (demoted && s.editorMode === 'prototype') || (!roleAllows(role, 'comment') && s.editorMode === 'comment')
+            ? 'edit'
+            : s.editorMode,
         /* an open Design panel or Inspector would keep offering edits */
         ...(demoted ? { inspectorOpen: false, elementPanelOpen: false } : {}),
       }
@@ -910,7 +920,8 @@ export const useStore = create<State>((set, get) => ({
   setLayersTab: (layersTab) => set({ layersTab }),
   /* hidden guides cannot stay selected: Delete would remove one unseen */
   toggleUiHidden: () => set((s) => ({ uiHidden: !s.uiHidden, ...(s.uiHidden ? {} : { selectedGuideId: null }) })),
-  setPrototypeMode: (prototypeMode) => set({ prototypeMode }),
+  setPrototypeMode: (on) =>
+    set((s) => (on && !canEditOpenCanvas(s) ? {} : { editorMode: on ? 'prototype' : 'edit', tool: 'select' })),
   /* every ordinary camera move (pan, zoom, fit, fly-to) is ours, so it ends a follow */
   setViewport: (viewport) => set({ viewport, ...UNFOLLOW }),
   /* fires on every pointermove during a drag — skip the no-op transitions
@@ -999,7 +1010,7 @@ export function canCommentOpenCanvas(s: Pick<State, 'canvas'>): boolean {
 /** Select, Hand and the Comment tool for commenters; every tool for editors. */
 export function toolAllowed(tool: Tool, role: CanvasRole): boolean {
   if (isDrawingTool(tool)) return roleAllows(role, 'edit')
-  if (tool === 'comment') return roleAllows(role, 'comment')
+  if (tool === 'comment' || tool === 'resolve') return roleAllows(role, 'comment')
   return true
 }
 

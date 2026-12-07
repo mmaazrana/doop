@@ -232,8 +232,8 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
               )}
               <span
                 className={cn(
-                  'grid size-4 flex-none place-items-center pl-2.5 pr-0 box-content text-ink-faint',
-                  page.id === activePageId && 'text-ink',
+                  'grid size-4 flex-none place-items-center pl-2.5 pr-0 box-content',
+                  page.id !== activePageId && 'text-ink-faint',
                 )}
               >
                 <PageIcon className="size-3.5" />

@@ -1,12 +1,8 @@
 import { parseColor, swatchValue } from './colorModel'
 import { currentPageCanvas } from './pages'
 
-const COLOR_IN_SOURCE = /#[0-9a-f]{8}\b|#[0-9a-f]{6}\b|#[0-9a-f]{3}\b|rgba?\([^()]*\)|hsla?\([^()]*\)/gi
+const COLOR_IN_SOURCE = /#[0-9a-f]{8}\b|#[0-9a-f]{6}\b|#[0-9a-f]{3,4}\b|rgba?\([^()]*\)|hsla?\([^()]*\)/gi
 
-/** The colours a page's frames are written with, most used first, as the
- *  colour picker's "On this page" swatches (Figma's document colours).
- *  Read from the frames' source when the picker opens, so it costs nothing
- *  while closed. */
 export function pageColors(limit = 32): string[] {
   const frames = currentPageCanvas()?.frames ?? []
   return colorsIn(

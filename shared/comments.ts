@@ -2,8 +2,6 @@ import type { ElementComment } from './types.ts'
 
 export const COMMENT_LOG_CAP = 100
 
-/** A canvas's comments as kept in memory, newest first: every message of an open
- *  thread, then whole resolved threads, newest first, while they fit in the cap. */
 export function trimCommentLog<T extends ElementComment>(log: T[], cap = COMMENT_LOG_CAP): T[] {
   if (log.length <= cap) return log
   const roots = new Map(log.filter((c) => !c.parentId).map((c) => [c.id, c]))

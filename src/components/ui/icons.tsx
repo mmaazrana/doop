@@ -86,6 +86,7 @@ import {
   Pipette,
   MousePointer2,
   MessageCircle,
+  MessageCircleCheck,
   MessageSquare,
   Monitor,
   Moon,
@@ -353,6 +354,7 @@ export const ZoomInIcon = icon(ZoomIn)
 export const CursorIcon = icon(MousePointer2)
 /** comments: the round bubble, as on the side panel's Comments tab in the design */
 export const CommentIcon = icon(MessageCircle)
+export const ResolveCommentIcon = icon(MessageCircleCheck)
 export const CodeIcon = icon(CodeXml)
 export const EditIcon = icon(Pencil)
 export const EyeIcon = icon(Eye)
@@ -365,7 +367,6 @@ export const RadioTowerIcon = icon(RadioTower)
 export const MinusIcon = icon(Minus)
 export const EyedropperIcon = icon(Pipette)
 
-/** Figma's styles glyph: four dots, for the tokens and libraries a field can bind. */
 export function StylesIcon(props: IconProps) {
   return (
     <svg

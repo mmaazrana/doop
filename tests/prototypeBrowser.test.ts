@@ -791,7 +791,6 @@ describe.skipIf(!findBrowserPath())('prototype player', { timeout: 30_000 }, () 
       expect(posted!.url).toContain('/api/frames/home/comments')
       expect(posted!.body.text).toBe('Nice copy')
       expect(String(posted!.body.snippet)).toContain('Help')
-      /* the composer stays until the server confirms the post */
       await page.waitForFunction(() => !document.querySelector('[data-proto-composer]'))
       /* the click commented: the Help overlay never opened */
       expect(await page.$('[data-proto-overlay]')).toBeNull()

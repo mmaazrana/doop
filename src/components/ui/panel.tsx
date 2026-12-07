@@ -4,6 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { controlScale } from '@/lib/editorScale'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
+import { tabChoiceClass, tabWellClass } from './tabs'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 
 import { Button } from './button'
@@ -148,7 +149,6 @@ function PanelHeader({ className, ...props }: React.ComponentProps<'header'>) {
       data-slot="panel-header"
       className={cn(
         'sticky top-0 z-[2] flex h-[42px] shrink-0 items-center justify-between gap-2 border-b border-line-soft bg-surface pr-2.5 pl-3.5 text-[12.5px] font-medium text-ink',
-        /* a header holding a tab well: the well sets the edge, so no rule under it */
         'has-[>[data-slot=panel-tabs]]:border-b-0 has-[>[data-slot=panel-tabs]]:pr-1 has-[>[data-slot=panel-tabs]]:pl-1',
         className,
       )}
@@ -180,16 +180,7 @@ function PanelTabsRoot({ className, ...props }: React.ComponentProps<typeof Tabs
 }
 
 function PanelTabs({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
-  /* min-w-0 so a long tab strip shrinks instead of shoving the close button
-     out through the panel's padding; the strip is a recessed well and the
-     active tab the raised pill inside it */
-  return (
-    <TabsPrimitive.List
-      data-slot="panel-tabs"
-      className={cn('flex min-w-0 gap-0.5 rounded-[12px] bg-well p-1', className)}
-      {...props}
-    />
-  )
+  return <TabsPrimitive.List data-slot="panel-tabs" className={cn(tabWellClass, 'min-w-0', className)} {...props} />
 }
 
 /* forwards its ref so a Tooltip can anchor on an icon-only tab */
@@ -201,10 +192,7 @@ const PanelTab = React.forwardRef<
     <TabsPrimitive.Trigger
       ref={ref}
       data-slot="panel-tab"
-      className={cn(
-        'inline-flex h-[26px] items-center gap-[7px] whitespace-nowrap rounded-[8px] px-2 text-[12px] text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-surface data-[state=active]:font-medium data-[state=active]:text-ink data-[state=active]:shadow-ring dark:data-[state=active]:bg-paper-deep dark:data-[state=active]:shadow-none',
-        className,
-      )}
+      className={cn(tabChoiceClass, 'h-[26px] gap-[7px] px-2 text-[12px] whitespace-nowrap', className)}
       {...props}
     />
   )
@@ -226,7 +214,8 @@ const PanelIconTab = React.forwardRef<
       ref={ref}
       data-slot="panel-icon-tab"
       className={cn(
-        'group relative inline-flex h-[26px] shrink-0 items-center rounded-[8px] px-2 font-sans text-[12px] font-normal normal-case tracking-normal text-ink-soft transition-[background-color,color] duration-200 hover:bg-paper-deep/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-surface data-[state=active]:font-medium data-[state=active]:text-ink data-[state=active]:shadow-ring dark:data-[state=active]:bg-paper-deep dark:data-[state=active]:shadow-none motion-reduce:transition-none',
+        tabChoiceClass,
+        'group relative h-[26px] shrink-0 px-2 font-sans text-[12px] normal-case tracking-normal',
         className,
       )}
       {...props}
@@ -248,7 +237,10 @@ function PanelTabPanel({ className, ...props }: React.ComponentProps<typeof Tabs
   return (
     <TabsPrimitive.Content
       data-slot="panel-tab-panel"
-      className={cn('flex min-h-0 flex-1 flex-col outline-none', className)}
+      className={cn(
+        'flex min-h-0 flex-1 flex-col outline-none motion-safe:data-[state=active]:animate-[fade-in_150ms_ease-out]',
+        className,
+      )}
       {...props}
     />
   )
@@ -306,12 +298,12 @@ function PanelSearch({
 }) {
   return (
     <footer data-slot="panel-search" className="flex-none px-2.5 pt-1 pb-2.5">
-      <label className="flex h-[30px] items-center gap-2 rounded-[8px] px-2.5 text-ink-faint shadow-ring focus-within:shadow-elevation-1-focus">
+      <label className="flex h-[30px] items-center gap-2 rounded-control border border-ink-faint/20 bg-sub/60 px-2.5 text-ink-faint focus-within:shadow-elevation-1-focus">
         <SearchIcon className="size-3.5 flex-none" />
         <Input
           variant="bare"
           inputSize="auto"
-          className="h-full placeholder:text-ink-ghost md:text-[12px]"
+          className="h-full placeholder:text-ink-faint md:text-[12px]"
           placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}

@@ -19,6 +19,7 @@ import { RoleMark } from './RoleMark'
 import { useSkillMenu } from './SkillMenu'
 import { liftIntoView } from '../lib/composerPlacement'
 import { useT, type Translate } from '../lib/i18n'
+import { resolveThread } from '../lib/resolveThread'
 import { CommentThreadLayer } from './FrameLabelLayer'
 
 /* The comment UI — pins, the composer, an open thread — is shared by the
@@ -66,7 +67,8 @@ export function CommentPin({
   const [root] = thread
   const agentItem = [...thread].reverse().find((x) => x.forAgent && !x.resolvedAt)
   const working = agentItem?.claimedBy && !agentItem.failedAt
-  const movable = useStore(canCommentOpenCanvas) && !still
+  const quickResolve = useStore((s) => !still && s.tool === 'resolve' && canCommentOpenCanvas(s))
+  const movable = useStore(canCommentOpenCanvas) && !still && !quickResolve
   const dragged = useStore((s) => s.commentDrag?.id === root.id)
   /* the click after a drag's release must not toggle the thread */
   const suppressClick = useRef(false)
@@ -78,7 +80,7 @@ export function CommentPin({
   const threadLayer = useContext(CommentThreadLayer)
   const pinRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
-  const showThread = open && !dragged
+  const showThread = open && !dragged && !quickResolve
   useLayoutEffect(() => {
     const pin = pinRef.current
     const anchor = anchorRef.current
@@ -211,11 +213,30 @@ export function CommentPin({
           suppressClick.current = false
           return
         }
-        onToggle()
+        if (!quickResolve) onToggle()
       }}
       title={`${root.from}: ${root.text}${thread.length > 1 ? t('stage.pinReplies', { count: thread.length - 1 }) : ''}`}
     >
-      {agentItem?.failedAt ? '!' : working ? <SparkIcon size={14} /> : <CommentIcon size={14} />}
+      {quickResolve ? (
+        <button
+          type="button"
+          className="absolute -inset-[2px] grid cursor-pointer place-items-center rounded-[inherit] hover:bg-black/20 focus-visible:outline-2"
+          aria-label={t('stage.resolvePin', { name: root.from, text: root.text })}
+          title={t('stage.resolvePin', { name: root.from, text: root.text })}
+          onClick={(e) => {
+            e.stopPropagation()
+            void resolveThread(root.id)
+          }}
+        >
+          <CheckIcon size={15} strokeWidth={2.4} />
+        </button>
+      ) : agentItem?.failedAt ? (
+        '!'
+      ) : working ? (
+        <SparkIcon size={14} />
+      ) : (
+        <CommentIcon size={14} />
+      )}
       {showThread &&
         (threadLayer
           ? createPortal(
@@ -245,7 +266,6 @@ export function CommentPin({
   )
 }
 
-/** Lift a popover back inside the visual viewport, which a phone keyboard shrinks. */
 function useStayInView(ref: React.RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const box = ref.current
@@ -286,7 +306,6 @@ export function CommentComposer({
   initialText = '',
   placeholder,
 }: {
-  /** `mentions`: the people picked from the @ list (server/canvasPeople.ts); rejects when the comment did not land */
   onSubmit: (text: string, mentions: string[]) => Promise<unknown>
   onCancel: () => void
   initialText?: string

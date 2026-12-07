@@ -166,8 +166,6 @@
   --paper-deep: #e7e9ec;
   --surface: #ffffff;
   --sub: #f1f2f4;
-  /* the recessed well a tab strip or mode switch sits in; its active item is
-     the raised pill inside it */
   --well: #ebebeb;
   --ink: #111111;
   --ink-soft: #494c51;
@@ -275,8 +273,6 @@
    namespace for durations), and `corner-squircle` is the superellipse
    corner used on tiles and cards — browsers without corner-shape fall back
    to the plain radius. */
-/* The stage shares viewport pixels with pointer events and frame documents.
-   Only its desktop controls participate in the interface scale. */
 @utility editor-controls {
   zoom: var(--editor-scale, 1);
 }
@@ -448,7 +444,6 @@
 
 .dark {
   color-scheme: dark;
-  /* Near-black ground and inset wells separate the charcoal panels by fill. */
   --paper: #050505;
   --canvas: var(--paper);
   --paper-deep: #2a2a2c;
@@ -475,7 +470,6 @@
   --warning-ink: #ffb58c;
   --glaze-ring: #6b6b70;
   --sidebar: #181818;
-  /* Resting edges stay close to their surface. Focus has its own higher-contrast ring. */
   --shadow-ring: 0 0 0 1px rgba(255, 255, 255, 0.03), 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.25);
   --shadow-ring-hover: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
   --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.025), 0 12px 40px -10px rgba(0, 0, 0, 0.7);
@@ -548,6 +542,28 @@ body[data-panel-resizing] * {
   }
   50% {
     opacity: 1;
+  }
+}
+
+.mode-tools {
+  @apply relative flex shrink-0 items-center gap-0.5;
+  width: calc(var(--tool-count) * 2rem + (var(--tool-count) - 1) * 0.125rem);
+  overflow: clip;
+  overflow-clip-margin: 2px;
+  transition: width 220ms var(--ease-out-quint);
+}
+
+@variant md {
+  .mode-tools {
+    @apply w-full flex-col;
+    height: calc(var(--tool-count) * 1.75rem + (var(--tool-count) - 1) * 0.125rem);
+    transition-property: height;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-tools {
+    transition: none;
   }
 }
 

@@ -120,6 +120,34 @@ describe.skipIf(!findBrowserPath())('comment thread stacking', { timeout: 30_000
     return { x: Math.round(popover.x - pin.x), y: Math.round(popover.y - pin.y) }
   }
 
+  it('quick-resolves successive frame and canvas pins and leaves blank clicks alone', async () => {
+    const resolved: string[] = []
+    await page.setRequestInterception(true)
+    page.on('request', (request) => {
+      const id = /\/api\/comments\/([^/]+)\/resolve$/.exec(new URL(request.url()).pathname)?.[1]
+      if (!id || request.method() !== 'POST') return void request.continue()
+      resolved.push(id)
+      void request.respond({ status: 200, contentType: 'application/json', body: '{}' })
+    })
+    await seed()
+    const loose = { ...COMMENT, frameId: undefined, pageId: 'first', x: 480, y: 100, id: 'loose', text: 'Page note' }
+    await page.evaluate((comments) => window.rulersHarness.comments(comments), [COMMENT, loose])
+    await page.click('[role="radio"][aria-label^="Comment mode"]')
+    const tool = 'button[aria-label="Resolve comments"]'
+    await page.click(tool)
+    await page.mouse.click(650, 420)
+    expect(await page.$('[data-comment-popover]')).toBeNull()
+    await page.click('button[aria-label="Resolve comment by Tester: Behind?"]')
+    await page.focus('button[aria-label="Resolve comment by Tester: Page note"]')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => resolved).toEqual(['thread', 'loose'])
+    expect(await page.$eval(tool, (el) => el.getAttribute('aria-pressed'))).toBe('true')
+    expect(await page.$('[data-comment-popover]')).toBeNull()
+    await page.click('button[aria-label="Comment"][aria-pressed]')
+    await page.click('[title="Tester: Behind?"]')
+    await page.waitForSelector('[data-comment-popover]')
+  })
+
   it('stays on its pin while the camera zooms and pans', async () => {
     await seed()
     await (await page.waitForSelector('[title^="Tester:"]'))!.click()

@@ -49,7 +49,9 @@ it.each(['frame', 'canvas'])('reads resolved %s replies in chronological order',
   })
   act(() => root.render(<CommentsPanel />))
   const resolved = [...container.querySelectorAll('button')].find((el) => el.textContent?.startsWith('Resolved'))!
-  act(() => resolved.click())
+  act(() => {
+    resolved.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
   expect(container.textContent).toContain('Review the heading')
   const expand = container.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')!
   expect(expand.textContent).toContain('2 replies')
@@ -177,4 +179,45 @@ it('sends only the latest pick of a shared name, and forgets picks once the repl
   key('Enter')
   await settle()
   expect(reply).toHaveBeenLastCalledWith('k', expect.any(String), [])
+})
+
+it('quick-resolves an open row once per request and allows retry after failure', async () => {
+  const { api } = await import('../src/lib/api')
+  const people = vi.spyOn(api, 'canvasPeople').mockResolvedValue([])
+  const resolve = vi.spyOn(api, 'resolveComment').mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({})
+  const canvas: Canvas = {
+    id: 'c',
+    pages: [{ id: 'p', name: 'Page' }],
+    frames: [],
+    role: 'comment',
+    name: 'Comments',
+    createdAt: 0,
+    updatedAt: 0,
+  }
+  useStore.setState({
+    canvas,
+    activePageId: 'p',
+    comments: [{ id: 'root', canvasId: 'c', pageId: 'p', x: 0, y: 0, from: 'Ada', text: 'Done?', at: 1, snippet: '' }],
+  })
+  try {
+    useStore.getState().setTool('resolve')
+    await act(async () => root.render(<CommentsPanel />))
+    const row = container.querySelector<HTMLElement>('[role="button"][title="Mark this thread as resolved"]')!
+    await act(async () => {
+      row.click()
+      row.click()
+    })
+    expect(resolve.mock.calls).toEqual([['root']])
+    expect(useStore.getState().notice?.text).toContain('Couldn’t resolve this thread')
+    await act(async () => row.click())
+    expect(resolve.mock.calls).toEqual([['root'], ['root']])
+    act(() => useStore.getState().setRole('view'))
+    expect(useStore.getState().tool).toBe('select')
+    act(() => useStore.getState().setTool('resolve'))
+    expect(useStore.getState().tool).toBe('select')
+  } finally {
+    resolve.mockRestore()
+    people.mockRestore()
+    useStore.getState().setTool('select')
+  }
 })

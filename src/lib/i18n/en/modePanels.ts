@@ -1,5 +1,6 @@
-/** The properties slot in Prototype and Comment mode. */
 export const modePanels = {
+  linkTool: 'Link layers',
+  flowStart: 'Start flow here',
   backToEdit: 'Back to Edit mode',
   prototype: 'Prototype',
   comments: 'Comments',

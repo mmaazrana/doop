@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
 import { findBrowserPath } from '../server/screenshot'
-import { fixtureUrl, pagePerTest } from './browser'
+import { chooseSelectValue, fixtureUrl, pagePerTest } from './browser'
 import type { Frame } from '../shared/types'
 import type { DesignToken } from '../shared/designTokens'
 
@@ -70,7 +70,6 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
 
   it('paints an unfilled frame on its body and saves it, undoably', async () => {
     const frame = await open('<!doctype html><html><head></head><body><p id="content">Hi</p></body></html>')
-    /* an unfilled frame offers + rather than an empty row, as Figma does; + adds white */
     expect(await page.$(FILL)).toBeNull()
     await page.click(ADD_FILL)
     await page.waitForFunction(
@@ -109,6 +108,181 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     await expect.poll(() => saved.html).toMatch(/<html style="background-color: (rgb\(0, 0, 255\)|#0000ff);?"/)
   }, 30_000)
 
+  it('steps numeric channels and saves gradient, image and blend choices from the picker', async () => {
+    const frame = await open('<body style="background-color:#123456"><p id="content">Hi</p></body>')
+    const picker = 'button[aria-label="Pick fill color"]'
+    await page.click(picker)
+    await page.click('[role="combobox"][aria-label="Swatches"]')
+    await page.waitForSelector('[role="listbox"]')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="listbox"]', { hidden: true })
+    await page.select('select[aria-label="Color notation"]', 'rgb')
+    await page.focus('input[aria-label="Red"]')
+    await page.keyboard.press('ArrowUp')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(19, 52, 86)')
+    await page.keyboard.press('ArrowLeft')
+    expect(await page.$eval('input[aria-label="Red"]', (el) => (el as HTMLInputElement).value)).toBe('19')
+    await page.select('select[aria-label="Color notation"]', 'hsl')
+    const lightness = 'input[aria-label="Lightness"]'
+    await page.focus(lightness)
+    const before = await page.$eval(lightness, (el) => Number((el as HTMLInputElement).value))
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(() => page.$eval(lightness, (el) => Number((el as HTMLInputElement).value))).toBe(before - 1)
+    await page.click('[role="tab"][aria-label="Gradient"]')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.startsWith('linear-gradient('))
+    await chooseSelectValue(page, '[aria-label="Gradient type"]', 'radial')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.startsWith('radial-gradient('))
+    await page.select('select[aria-label="Blend"]', 'multiply')
+    await expect.poll(() => saved.html).toContain('mix-blend-mode: multiply')
+    await page.click('[data-slot="popover-content"] button[aria-label="Close"]')
+    await page.click('button[aria-label="Hide fill"]')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage === 'none')
+    await page.click('button[aria-label="Show fill"]')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.startsWith('radial-gradient('))
+    await page.click(picker)
+    await page.waitForSelector('[role="tab"][aria-selected=true][aria-label="Gradient"]')
+    await page.click('[role="tab"][aria-label="Image"]')
+    const data = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+    await page.type('input[aria-label="Image URL"]', data)
+    await page.click('button[aria-label="Apply image URL"]')
+    await expect.poll(() => saved.html).toContain(data)
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.startsWith('url('))
+    await page.click('[role="tab"][aria-label="Solid"]')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage === 'none')
+  }, 30_000)
+
+  it('edits, drags and reopens individual gradient stops and preserves custom CSS', async () => {
+    const frame = await open(
+      '<body style="background-image: linear-gradient(90deg,#000 0%,#fff 100%)"><p id="content">Hi</p></body>',
+    )
+    const picker = 'button[aria-label="Pick fill color"]'
+    const field = (label: string) => `input[aria-label="${label}"]`
+    async function type(label: string, value: string) {
+      await page.click(field(label), { count: 3 })
+      await page.keyboard.type(value)
+      await page.keyboard.press('Enter')
+    }
+    await page.click(picker)
+    await page.click('[aria-label="Add color stop"]')
+    expect(await page.$eval(field('Stop 2 hex color'), (el) => (el as HTMLInputElement).value)).toBe('808080')
+    await type('Stop 2 hex color', 'ff3300')
+    await type('Stop 2 opacity', '45')
+    await type('Stop 2 position', '65')
+    await frame.waitForFunction(() =>
+      getComputedStyle(document.body).backgroundImage.includes('rgba(255, 51, 0, 0.45) 65%'),
+    )
+    await page.click('[aria-label="Edit stop 2 color"]')
+    await page.waitForSelector('[aria-label="Saturation and brightness"]')
+    const colorPanel = '[role="dialog"][aria-label="Edit stop 2 color"]'
+    const panelsOverlap = await page.$eval(colorPanel, (child) => {
+      const other = document.querySelector('[role="slider"][aria-label="Stop 2"]')!.closest('[role="dialog"]')!
+      const a = child.getBoundingClientRect(),
+        b = other.getBoundingClientRect()
+      return Math.min(a.right, b.right) > Math.max(a.left, b.left)
+    })
+    expect(panelsOverlap).toBe(false)
+    await page.click(colorPanel + ' [aria-label="Swatches"]')
+    await page.waitForSelector('[role="listbox"]')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="listbox"]', { hidden: true })
+    await page.focus(colorPanel + ' [role="slider"][aria-label="Hue"]')
+    await page.keyboard.press('ArrowRight')
+    await page.waitForFunction(
+      () => document.querySelector<HTMLInputElement>('input[aria-label="Stop 2 hex color"]')?.value !== 'FF3300',
+    )
+    await page.keyboard.press('Escape')
+    await page.waitForSelector(colorPanel, { hidden: true })
+    await page.waitForSelector('button[aria-label="Edit stop 2 color"]:focus')
+    await page.focus('[role="slider"][aria-label="Stop 2"]')
+    await page.keyboard.press('ArrowLeft')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.includes('64%'))
+    const handle = await (await page.$('[role="slider"][aria-label="Stop 2"]'))!.boundingBox()
+    await page.mouse.move(handle!.x + handle!.width / 2, handle!.y + handle!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(handle!.x - 38, handle!.y + handle!.height / 2, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(() => saved.html).not.toContain('64%')
+    await page.evaluate(() => (window as unknown as FillWindow).elementPanelHarness.undo())
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.includes('64%'))
+    await page.waitForFunction(
+      () => document.querySelector<HTMLInputElement>('[aria-label="Stop 2 position"]')?.value === '64%',
+    )
+    await page.click('[aria-label="Reverse stops"]')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.includes('36%'))
+    await page.click('[aria-label="Rotate 90° counterclockwise"]')
+    await frame.waitForFunction(() =>
+      getComputedStyle(document.body).backgroundImage.startsWith('linear-gradient(0deg'),
+    )
+    await chooseSelectValue(page, '[aria-label="Gradient type"]', 'conic')
+    await type('Center X', '20')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.includes('at 20% 50%'))
+    await page.click('[data-slot="popover-content"] button[aria-label="Close"]')
+    await page.click(picker)
+    await page.waitForSelector('[aria-label="Remove stop 2"]')
+    await page.click('[aria-label="Remove stop 2"]')
+    await page.waitForSelector('[aria-label="Remove stop 1"]:disabled')
+    await page.click('button[data-slot="collapsible-trigger"]::-p-text(Gradient CSS)')
+    const css = 'textarea[aria-label="Gradient CSS"]'
+    await page.click(css, { count: 3 })
+    await page.keyboard.type('linear-gradient(90deg, #000 5px, #fff)')
+    await page.click('button::-p-text(Apply CSS)')
+    await expect.poll(() => saved.html).toContain('5px')
+    await page.waitForSelector('button::-p-text(Start a new gradient)')
+    expect(await page.$('[aria-label="Add color stop"]')).toBeNull()
+  }, 30_000)
+
+  it('moves a gradient origin independently of its direction and preserves the radial fill across reopen', async () => {
+    const frame = await open(
+      '<body style="background:conic-gradient(from 90deg at 50% 50%,#000,#fff)"><p id="content">Hi</p></body>',
+    )
+    const picker = 'button[aria-label="Pick fill color"]'
+    await page.click(picker)
+    const preview = (await (await page.waitForSelector('[aria-label="Gradient preview"]'))!.boundingBox())!
+    const at = (x: number, y: number): [number, number] => [
+      preview.x + preview.width * x,
+      preview.y + preview.height * y,
+    ]
+    await page.mouse.click(...at(0.25, 0.5))
+    await frame.waitForFunction(() => document.body.style.backgroundImage.includes('at 25% 50%'))
+    const aim = async (x: number, y: number) => {
+      const handle = (await (await page.waitForSelector('[data-gradient-angle]'))!.boundingBox())!
+      await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(...at(x, y), { steps: 4 })
+      await page.mouse.up()
+    }
+    await aim(0.25, 0.8)
+    await frame.waitForFunction(() => /from 18[0-2]deg at 25% 50%/.test(document.body.style.backgroundImage))
+    await chooseSelectValue(page, '[aria-label="Gradient type"]', 'radial')
+    await aim(0.25, 0.85)
+    const css = await frame.waitForFunction(() => {
+      const css = document.body.style.backgroundImage
+      return css.startsWith('url("data:image/svg+xml,') && css
+    })
+    const radial = (await css.jsonValue()) as string
+    const values = await page.evaluate(async (css) => {
+      const img = new Image(200, 200)
+      img.src = css.slice(5, -2)
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 200
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(img, 0, 0, 200, 200)
+      return [
+        [50, 100],
+        [100, 100],
+        [50, 150],
+      ].map(([x, y]) => ctx.getImageData(x!, y!, 1, 1).data[0]!)
+    }, radial)
+    expect(values[0]!).toBeLessThan(8)
+    expect(values[2]!).toBeLessThan(values[1]! - 8)
+    await page.click('[data-slot="popover-content"] button[aria-label="Close"]')
+    await page.click(picker)
+    await page.waitForSelector('[aria-label="Radial shape"]')
+    expect(await page.$eval('[aria-label="Center X"]', (e) => (e as HTMLInputElement).value)).toBe('25%')
+    await expect.poll(() => saved.html).toContain('doop-radial')
+  }, 30_000)
+
   it('binds the frame fill to a colour token', async () => {
     const frame = await open(
       '<!doctype html><html><head><style>:root { --brand: #123456 }</style></head><body style="background-color: #ffffff"><p id="content">Hi</p></body></html>',
@@ -122,6 +296,7 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     await (await page.waitForSelector('[data-slot="popover-content"] [role="option"]'))!.click()
     await frame.waitForFunction(() => document.body.style.backgroundColor === 'var(--brand)')
     await expect.poll(() => saved.html).toContain('background-color: var(--brand)')
+    await page.waitForSelector(OPACITY, { hidden: true })
   }, 30_000)
 
   it('edits the root around a body that is only a centred column', async () => {
@@ -187,5 +362,30 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
         document.body.style.background === '' &&
         getComputedStyle(document.body).backgroundColor === 'rgb(171, 205, 239)',
     )
+  }, 30_000)
+
+  it('keeps the original gradient and its stop alphas when adjusting, hiding and restoring fill opacity', async () => {
+    const frame = await open(
+      '<html style="background:white"><body style="margin:0;min-height:100vh;background-image:linear-gradient(90deg,rgba(255,0,0,.5),blue)"><p id="content">Hi</p></body></html>',
+    )
+    const original = await frame.evaluate(() => document.body.style.backgroundImage)
+    async function opacity(value: string) {
+      await page.click(OPACITY, { count: 3 })
+      await page.keyboard.type(value)
+      await page.keyboard.press('Enter')
+    }
+    await opacity('50')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.includes('rgba(255, 0, 0, 0.25)'))
+    expect(await frame.evaluate(() => getComputedStyle(document.body).opacity)).toBe('1')
+    await page.click('button[aria-label="Hide fill"]')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage === 'none')
+    await page.click('button[aria-label="Show fill"]')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.includes('rgba(255, 0, 0, 0.25)'))
+    await opacity('0')
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.includes('rgba(0, 0, 255, 0)'))
+    await expect.poll(() => saved.html).toContain('--doop-fill-opacity: 0')
+    await opacity('100')
+    await frame.waitForFunction((source) => document.body.style.backgroundImage === source, {}, original)
+    await expect.poll(() => saved.html).not.toContain('--doop-fill-opacity')
   }, 30_000)
 })

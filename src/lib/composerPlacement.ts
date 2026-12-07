@@ -36,7 +36,6 @@ export function placeComposer(x: number, left: number, right: number): ComposerP
   return { side: 'left', shift: Math.min(underflow, Math.max(0, right - EDGE_MARGIN - (x - COMPOSER_GAP))) }
 }
 
-/** Screen px to move a composer up so it ends inside the visible viewport, never past its top. */
 export function liftIntoView(box: { top: number; bottom: number }, view: { top: number; bottom: number }): number {
   const over = box.bottom - (view.bottom - EDGE_MARGIN)
   if (over <= 0) return 0

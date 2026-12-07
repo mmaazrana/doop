@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { COMMENT_LOG_CAP } from '../shared/comments'
 import type { Frame } from '../shared/types.ts'
 
 /* Replies are persisted and broadcast like any comment; the unit tests only
@@ -66,6 +67,13 @@ async function root() {
 }
 
 describe('replying to a comment', () => {
+  it('keeps an open thread and its replies beyond the comment log cap', async () => {
+    const parent = await root()
+    for (let i = 0; i < COMMENT_LOG_CAP; i++) actions.replyToComment(parent.id, `reply ${i}`, 'bob')
+    expect(actions.commentThread(parent)).toHaveLength(COMMENT_LOG_CAP + 1)
+    expect(actions.replyToComment(parent.id, 'Still open', 'bob')).toBeDefined()
+  })
+
   it('threads the reply under the root and inherits its element', async () => {
     const parent = await root()
     const reply = actions.replyToComment(parent.id, 'Agreed', 'bob')!

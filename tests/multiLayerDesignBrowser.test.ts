@@ -59,7 +59,6 @@ describe.skipIf(!findBrowserPath())('editing multiple selected layers', () => {
         await page.keyboard.sendCharacter('ffff00')
         await page.keyboard.press('Enter')
       } else {
-        /* a drag across the picker's square previews on every layer and saves once, on release */
         await page.click('button[aria-label="Pick fill color"]')
         const area = (await page.waitForSelector('[role="slider"][aria-label="Saturation and brightness"]'))!
         const box = (await area.boundingBox())!

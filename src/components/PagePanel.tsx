@@ -1,3 +1,4 @@
+import { InspectorModeTabs } from './ModePanels'
 import type { CSSProperties } from 'react'
 import { canvasPages } from '../../shared/pages'
 import { pageBackground } from '../../shared/pageBackground'
@@ -49,6 +50,7 @@ export function PagePanel({
       )}
       style={style}
     >
+      {surface !== 'inline' && <InspectorModeTabs />}
       <PanelHeader className="pl-2.5">
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-label text-ink">
           <PageIcon size="rail" className="flex-none text-ink-faint" />

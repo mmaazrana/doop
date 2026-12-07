@@ -6,11 +6,12 @@ import { posthog } from '../lib/posthog'
 import { timeAgo } from '../lib/time'
 import { isComposingEnter } from '../lib/keys'
 import { isCanvasComment } from '../../shared/comments'
+import { resolveThread } from '../lib/resolveThread'
 import { pageThreads, threadState, type CommentThreadGroup, type ThreadState } from '../lib/comments'
 import { cn } from '@/lib/utils'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
-import { PanelBody } from './ui/panel'
+import { PanelBody, PanelTab, PanelTabs, PanelTabsRoot, PanelTabPanel } from './ui/panel'
 import { CheckIcon, HistoryIcon, LinkIcon } from './ui/icons'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from './ui/context-menu'
 import { MentionText, useMentionPicker } from './MentionPicker'
@@ -47,48 +48,24 @@ export function CommentsPanel() {
 
   return (
     <PanelBody className="pb-2">
-      {/* the same quiet segmented switch as the panel's own tabs */}
-      <div role="group" aria-label={t('stage.commentFilter')} className="flex gap-0.5 px-3 pt-2 pb-1">
-        <FilterTab active={filter === 'open'} count={counts.open} onClick={() => setFilter('open')}>
-          {t('stage.filterOpen')}
-        </FilterTab>
-        <FilterTab active={filter === 'resolved'} count={counts.resolved} onClick={() => setFilter('resolved')}>
-          {t('stage.filterResolved')}
-        </FilterTab>
-      </div>
-      {shown.length === 0 ? (
-        <div className={emptyNote}>{t(filter === 'open' ? 'stage.noOpenThreads' : 'stage.noResolvedThreads')}</div>
-      ) : (
-        shown.map((thread) => <ThreadRow key={thread.root.id} thread={thread} />)
-      )}
+      <PanelTabsRoot value={filter} onValueChange={(next) => setFilter(next as ThreadState)}>
+        <PanelTabs aria-label={t('stage.commentFilter')} className="mx-3 mt-2 mb-1 self-start">
+          {(['open', 'resolved'] as const).map((state) => (
+            <PanelTab key={state} value={state}>
+              {t(state === 'open' ? 'stage.filterOpen' : 'stage.filterResolved')}
+              <span className="text-[11px] tabular-nums">{counts[state]}</span>
+            </PanelTab>
+          ))}
+        </PanelTabs>
+        <PanelTabPanel key={filter} value={filter}>
+          {shown.length === 0 ? (
+            <div className={emptyNote}>{t(filter === 'open' ? 'stage.noOpenThreads' : 'stage.noResolvedThreads')}</div>
+          ) : (
+            shown.map((thread) => <ThreadRow key={thread.root.id} thread={thread} />)
+          )}
+        </PanelTabPanel>
+      </PanelTabsRoot>
     </PanelBody>
-  )
-}
-
-function FilterTab({
-  active,
-  count,
-  children,
-  onClick,
-}: {
-  active: boolean
-  count: number
-  children: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        'flex h-[26px] items-center gap-1.5 rounded-[7px] px-2 text-[12px] transition-colors',
-        active ? 'bg-paper-deep font-medium text-ink' : 'text-ink-soft hover:bg-sub hover:text-ink',
-      )}
-    >
-      {children}
-      <span className={cn('text-[11px] tabular-nums', active ? 'text-ink-soft' : 'text-ink-faint')}>{count}</span>
-    </button>
   )
 }
 
@@ -107,6 +84,7 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
   const resolved = threadState(thread) === 'resolved'
   /* a view link reads threads; it neither replies nor resolves */
   const canComment = useStore(canCommentOpenCanvas)
+  const quickResolve = useStore((s) => s.tool === 'resolve') && canComment && !resolved
   const t = useT()
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
@@ -116,7 +94,8 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
 
   /* fly to the pin (its frame, or its point on the canvas) and pop it — the
      pin shows the whole conversation, this row is the index entry */
-  const goToThread = () => {
+  const activate = () => {
+    if (quickResolve) return void resolveThread(root.id)
     const s = useStore.getState()
     if (frame) {
       s.select(frame.id)
@@ -138,20 +117,13 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
       await api.replyComment(root.id, text, mentions.picked(text))
       posthog.capture('element_comment_replied')
       setDraft((current) => (current === draft ? '' : current))
-      if (thenResolve) resolve()
+      if (thenResolve) await resolveThread(root.id)
     } catch (err) {
       setFailed(true)
       reportLimit(err)
     } finally {
       setSending(false)
     }
-  }
-
-  function resolve() {
-    api
-      .resolveComment(root.id)
-      .then(() => posthog.capture('element_comment_resolved'))
-      .catch(reportLimit)
   }
 
   function reopen() {
@@ -169,13 +141,19 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
           <div
             role="button"
             tabIndex={0}
-            title={frame ? t('stage.goToFrame', { name: frame.name }) : t('stage.goToPin')}
-            onClick={goToThread}
+            title={
+              quickResolve
+                ? t('stage.markResolved')
+                : frame
+                  ? t('stage.goToFrame', { name: frame.name })
+                  : t('stage.goToPin')
+            }
+            onClick={activate}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget) return
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
-                goToThread()
+                activate()
               }
             }}
             className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-[2px] rounded-[8px] px-1.5 py-2 text-[12px] leading-[18px] hover:bg-sub focus-visible:bg-sub focus-visible:outline-none"
@@ -301,7 +279,7 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
               variant="bare"
               className="h-7 flex-none gap-1 rounded-[7px] px-2 text-[12px] font-normal"
               title={t('stage.markResolved')}
-              onClick={resolve}
+              onClick={() => void resolveThread(root.id)}
             >
               <CheckIcon className="size-3.5" />
               {t('stage.resolve')}

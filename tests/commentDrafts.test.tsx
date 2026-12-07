@@ -95,7 +95,9 @@ it('reopens a resolved thread from the Comments panel', async () => {
   useStore.setState({ comments: [{ ...ROOT, resolvedAt: 5, resolvedBy: 'Bob' }] })
   await act(async () => root.render(<CommentsPanel />))
   const resolvedTab = [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Resolved'))!
-  act(() => resolvedTab.click())
+  act(() => {
+    resolvedTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
   await act(async () => button('Reopen').click())
   expect(reopen).toHaveBeenCalledWith('k')
 })
