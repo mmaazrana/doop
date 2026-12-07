@@ -30,7 +30,7 @@ export const canvas = {
   unsavedChanges: 'Unsaved changes. Reconnecting…',
   allSaved: 'All changes saved',
   retrySave: 'Retry now',
-  reconnecting: '— Reconnecting…',
+  reconnecting: 'Reconnecting…',
   justYou: 'Just you here',
   importTitle: 'Import a live web page as a frame',
   import: 'Import',

@@ -256,6 +256,69 @@ function find(doc: Document, selector: string): Element | null {
   }
 }
 
+/* inline formatting a plain-text edit may flatten; anything else (an icon, a
+   nested block) would be lost, so such a layer is edited on the canvas */
+const FLATTENED = new Set([
+  'BR',
+  'SPAN',
+  'STRONG',
+  'B',
+  'EM',
+  'I',
+  'U',
+  'S',
+  'MARK',
+  'SMALL',
+  'SUB',
+  'SUP',
+  'CODE',
+  'A',
+])
+
+export interface LayerText {
+  text: string
+  /** formatting inside it that setting the text replaces */
+  formatted: boolean
+  /** markup inside it that a plain text cannot keep */
+  locked: boolean
+}
+
+/** A layer's text as it reads, a `<br>` as a line break. */
+export function layerText(html: string, selector: string): LayerText | null {
+  const el = find(parse(html), selector)
+  if (!el) return null
+  let text = ''
+  let formatted = false
+  let locked = false
+  const walk = (node: Node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) text += child.textContent ?? ''
+      else if (child.nodeName === 'BR') text += '\n'
+      else if (child.nodeType === Node.ELEMENT_NODE) {
+        if (FLATTENED.has(child.nodeName)) formatted = true
+        else locked = true
+        walk(child)
+      }
+    }
+  }
+  walk(el)
+  return { text, formatted, locked }
+}
+
+/** The document with the layer's content set to plain text, lines split by `<br>`. */
+export function withLayerText(html: string, selector: string, text: string): string | null {
+  const doc = parse(html)
+  const el = find(doc, selector)
+  if (!el) return null
+  const parts: Node[] = []
+  text.split('\n').forEach((line, i) => {
+    if (i) parts.push(doc.createElement('br'))
+    if (line) parts.push(doc.createTextNode(line))
+  })
+  el.replaceChildren(...parts)
+  return serialize(doc)
+}
+
 export function elementHtml(html: string, selector: string): string | null {
   return find(parse(html), selector)?.outerHTML ?? null
 }

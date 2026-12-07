@@ -44,6 +44,7 @@ import {
 } from '../lib/components'
 import { Inspector } from '../components/Inspector'
 import { PagePanel } from '../components/PagePanel'
+import { CommentModePanel, PrototypeModePanel } from '../components/ModePanels'
 import { ElementPanel } from '../components/ElementPanel'
 import { ActivityPanel } from '../components/ActivityPanel'
 import { ConnectModal } from '../components/ConnectModal'
@@ -130,7 +131,7 @@ import { Input } from '../components/ui/input'
 import { Field } from '../components/ui/field'
 import { Checkbox, CheckboxCard } from '../components/ui/checkbox'
 import { Toast, ToastAction, ToastSpinner } from '../components/ui/toast'
-import { UnsavedToast, useSaveStatusNotices } from '../components/SaveStatus'
+import { ReconnectingToast, UnsavedToast, useReconnecting, useSaveStatusNotices } from '../components/SaveStatus'
 import { Tooltip } from '../components/ui/tooltip'
 import { Note } from '../components/ui/note'
 import { Textarea } from '../components/ui/textarea'
@@ -385,6 +386,7 @@ export function CanvasPage({
   const storeNotice = useStore((s) => s.notice)
   const updateReady = useStore((s) => s.updateReady)
   const unsaved = useSaveStatusNotices()
+  const reconnecting = useReconnecting(connected)
   const limitWall = useStore((s) => s.limitWall)
   const canvasNotFound = useStore((s) => s.canvasNotFound)
 
@@ -805,9 +807,19 @@ export function CanvasPage({
   const frameInspector =
     inspectorOpen ||
     (!isMobile && oneSelected && !propertiesClosed && !!selectedFrame && !isCanvasElement(selectedFrame.html))
+  /* Prototype and Comment mode give the slot their own panel, whatever is selected */
+  const modeTool = useStore((s) => s.tool)
+  const modePanel =
+    isMobile || deferPanel
+      ? null
+      : modeTool === 'comment' && !guest
+        ? 'comment'
+        : prototypeMode && !readOnly
+          ? 'prototype'
+          : null
   /* the frame Inspector, the element panel or the Page panel, whichever has the slot */
   const propertiesShown =
-    (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || frameInspector)) || pageShown
+    !!modePanel || (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || frameInspector)) || pageShown
   /* ⇧R docks the rulers on the canvas's top and left edges; the bar and the
      floating chrome step in past them (the same test Stage draws them by) */
   const rulers = useStore((s) => s.rulers)
@@ -975,9 +987,6 @@ export function CanvasPage({
               </Badge>
             )}
             <CanvasIdMenu canvasId={canvasId} onCopied={showToast} />
-            {/* saving speaks through toasts (SaveStatus); the bar only says when
-                the room itself is gone */}
-            {!connected && <span className="ml-1 whitespace-nowrap text-accent-ink">{t('canvas.reconnecting')}</span>}
           </BarPill>
         </div>
         {/* the presence pill takes the bar's true centre from 1180px; below
@@ -1177,7 +1186,17 @@ export function CanvasPage({
               }}
             />
           )}
-          {!isMobile && !readOnly && selectedFrame && panelElement && !deferPanel && (
+          {modePanel === 'prototype' && (
+            <PrototypeModePanel
+              frame={selectedFrame}
+              selector={elementPicked ? (selectedElement?.selector ?? null) : null}
+              surface={panelSurface}
+              style={{ right: chrome.properties }}
+              onPlay={setPresenting}
+            />
+          )}
+          {modePanel === 'comment' && <CommentModePanel surface={panelSurface} style={{ right: chrome.properties }} />}
+          {!modePanel && !isMobile && !readOnly && selectedFrame && panelElement && !deferPanel && (
             <ElementPanel
               /* never keyed: picking the next element, in this frame or
                  another, swaps the values in place instead of remounting */
@@ -1187,7 +1206,7 @@ export function CanvasPage({
               style={{ right: chrome.properties }}
             />
           )}
-          {!isMobile && !readOnly && selectedFrame && frameInspector && !panelElement && !deferPanel && (
+          {!modePanel && !isMobile && !readOnly && selectedFrame && frameInspector && !panelElement && !deferPanel && (
             <Inspector
               key={selectedFrame.id}
               frame={selectedFrame}
@@ -1195,7 +1214,9 @@ export function CanvasPage({
               style={{ right: chrome.properties }}
             />
           )}
-          {!isMobile && pageShown && <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />}
+          {!modePanel && !isMobile && pageShown && (
+            <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />
+          )}
           {!isMobile && showActivity && (
             <ActivityPanel
               canvasId={canvasId}
@@ -1220,7 +1241,7 @@ export function CanvasPage({
               agentsOpen={showActivity}
               onToggleAgents={() => setShowActivity((open) => !open)}
               inspectorOpen={propertiesShown}
-              inspectorAvailable={!readOnly}
+              inspectorAvailable={!readOnly && !modePanel}
               inspectTarget={selectedFrame ? (elementPicked ? 'element' : 'frame') : 'page'}
               onToggleInspector={() => {
                 const s = useStore.getState()
@@ -1503,6 +1524,8 @@ export function CanvasPage({
         </Toast>
       ) : unsaved ? (
         <UnsavedToast />
+      ) : reconnecting ? (
+        <ReconnectingToast />
       ) : toast ? (
         <Toast>{toast}</Toast>
       ) : (

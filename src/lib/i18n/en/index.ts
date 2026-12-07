@@ -16,6 +16,7 @@ import { canvas } from './canvas'
 import { stage } from './stage'
 import { inspector } from './inspector'
 import { colorPicker } from './colorPicker'
+import { modePanels } from './modePanels'
 import { panels } from './panels'
 import { automations } from './automations'
 import { workspace } from './workspace'
@@ -46,6 +47,7 @@ export const en = {
   stage,
   inspector,
   colorPicker,
+  modePanels,
   panels,
   automations,
   workspace,

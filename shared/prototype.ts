@@ -344,7 +344,7 @@ export interface PrototypeLink {
 }
 
 /** Every interaction on the canvas, with targets checked against its frames. */
-export function prototypeLinks(canvas: Canvas): PrototypeLink[] {
+export function prototypeLinks(canvas: Pick<Canvas, 'frames'>): PrototypeLink[] {
   const ids = new Set(canvas.frames.map((f) => f.id))
   const links: PrototypeLink[] = []
   for (const frame of canvas.frames) {

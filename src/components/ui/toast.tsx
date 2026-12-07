@@ -4,7 +4,15 @@ import { cn } from '@/lib/utils'
 
 /* The dark pill that confirms something happened. It sits above the safe area
    and stays clear of the canvas toolbar on phones. */
-function Toast({ className, children, ...props }: React.ComponentProps<'div'>) {
+function Toast({
+  className,
+  children,
+  status = false,
+  ...props
+}: React.ComponentProps<'div'> & {
+  /** a connection or save state: small, centred at the bottom on every screen */
+  status?: boolean
+}) {
   return (
     <div
       data-slot="toast"

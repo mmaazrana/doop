@@ -16,8 +16,8 @@ import {
   type GeometryEdit,
   type StylePatch,
 } from '../lib/frameBridge'
-import { ancestorsOf, buildLayerTree, elementHtml, findLayer, layerName } from '../lib/layers'
-import { replaceLayerHtml } from '../lib/layerEdits'
+import { ancestorsOf, buildLayerTree, elementHtml, findLayer, layerName, layerText } from '../lib/layers'
+import { replaceLayerHtml, setLayerText } from '../lib/layerEdits'
 import {
   aspectRatio,
   borderSummary,
@@ -1306,6 +1306,7 @@ function DesignTab({
   const textFirst = selection.every((el) => el.hasText && TEXT_TAGS.has(el.tag))
   const textSection = selection.every((el) => el.hasText) && (
     <PropertySection title={t('inspector.sectionText')}>
+      {!multiple && <TextContent key={`${frame.id}:${selector}`} frame={frame} selector={selector} />}
       <PropertyRow label={t('inspector.rowFont')}>
         <span className="group flex min-w-0 flex-1 items-center gap-1.5">
           <SelectField
@@ -1744,6 +1745,80 @@ function DesignTab({
         </div>
       </Disclosure>
     </>
+  )
+}
+
+/** The layer's words in a box of their own, for when typing on the canvas is
+ *  awkward. Saves as typing pauses and on leaving; Esc puts the text back. */
+function TextContent({ frame, selector }: { frame: Frame; selector: string }) {
+  const t = useT()
+  const read = useMemo(() => layerText(frame.html, selector), [frame.html, selector])
+  const source = read?.text ?? ''
+  const [draft, setDraft] = useState(source)
+  const [typing, setTyping] = useState(false)
+  const [seen, setSeen] = useState(source)
+  const pending = useRef<{ timer: number; run: () => void } | null>(null)
+  const cancelled = useRef(false)
+  if (seen !== source) {
+    setSeen(source)
+    if (!typing) setDraft(source)
+  }
+  useEffect(
+    () => () => {
+      if (!pending.current) return
+      window.clearTimeout(pending.current.timer)
+      pending.current.run()
+    },
+    [],
+  )
+  function schedule(value: string, delay: number) {
+    if (pending.current) window.clearTimeout(pending.current.timer)
+    const run = () => {
+      pending.current = null
+      const live = useStore.getState().canvas?.frames.find((f) => f.id === frame.id) ?? frame
+      setLayerText(live, selector, value)
+    }
+    if (delay === 0) return run()
+    pending.current = { timer: window.setTimeout(run, delay), run }
+  }
+  if (!read) return null
+  if (read.locked) return <p className="mb-2 text-[11px] text-ink-faint">{t('inspector.textContentLocked')}</p>
+  return (
+    <div className="mb-2">
+      <Textarea
+        variant="well"
+        aria-label={t('inspector.textContent')}
+        placeholder={t('inspector.textContentPlaceholder')}
+        rows={2}
+        className="min-h-[52px] w-full resize-y rounded-[7px] px-2 py-1.5 text-[12px] leading-[1.4]"
+        value={draft}
+        onFocus={() => setTyping(true)}
+        onBlur={() => {
+          setTyping(false)
+          if (cancelled.current) {
+            cancelled.current = false
+            return
+          }
+          if (draft !== source) schedule(draft, 0)
+        }}
+        onChange={(e) => {
+          setDraft(e.target.value)
+          schedule(e.target.value, HTML_SAVE_DELAY_MS)
+        }}
+        onKeyDown={(e) => {
+          /* every key is the box's: the canvas's shortcuts (space, ⌫, arrows) stay out */
+          e.stopPropagation()
+          if (e.key !== 'Escape') return
+          e.preventDefault()
+          if (pending.current) window.clearTimeout(pending.current.timer)
+          pending.current = null
+          cancelled.current = true
+          setDraft(source)
+          e.currentTarget.blur()
+        }}
+      />
+      {read.formatted && <p className="mt-1 text-[10.5px] text-ink-faint">{t('inspector.textContentFlattens')}</p>}
+    </div>
   )
 }
 

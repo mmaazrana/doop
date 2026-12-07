@@ -29,7 +29,7 @@ export const canvas: Catalog['canvas'] = {
   unsavedChanges: 'Alterações não salvas. Reconectando…',
   allSaved: 'Todas as alterações foram salvas',
   retrySave: 'Tentar agora',
-  reconnecting: '— Reconectando…',
+  reconnecting: 'Reconectando…',
   justYou: 'Só você aqui',
   importTitle: 'Importar uma página web ao vivo como frame',
   import: 'Importar',

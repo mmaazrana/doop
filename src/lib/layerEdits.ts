@@ -51,6 +51,7 @@ import {
   reorderElements,
   shiftElement,
   uniqueIdsIn,
+  withLayerText,
   type DropTarget,
   type FlowPlacement,
   type MovedElement,
@@ -497,6 +498,15 @@ export function toggleSelectionHidden(): boolean {
 }
 
 /** Swap one element's markup; false when the selector no longer resolves or the element is locked. */
+/** Set a layer's text from the panel's content box. */
+export function setLayerText(frame: Frame, selector: string, text: string): boolean {
+  if (isLayerLocked(frame, selector)) return false
+  const html = withLayerText(frame.html, selector, text)
+  if (html === null || html === frame.html) return false
+  saveFrameHtml(frame, html)
+  return true
+}
+
 export function replaceLayerHtml(frame: Frame, selector: string, outerHtml: string): boolean {
   if (isLayerLocked(frame, selector)) return false
   const html = replaceElement(frame.html, selector, outerHtml)
