@@ -14,6 +14,8 @@ import { useT } from '@/lib/i18n'
 import { useValueScrub } from '@/hooks/use-value-scrub'
 import { slidePosition, useValueSlide } from '@/hooks/use-value-slide'
 import { ChevronDownIcon, UnlinkIcon } from './icons'
+import { ColorPicker, type ColorLibrary, type ColorPhase, type ColorPickerTab } from './color-picker'
+import { Popover, PopoverAnchor, PopoverContent } from './popover'
 
 /* The dense property controls of an inspector rail: a 26px row with a label
    column and one or more 26px fields, each carrying a faint unit at its
@@ -112,16 +114,28 @@ export interface FieldToken {
 
 /** The bound token's name, read-only, and the broken-chain control that
  *  detaches the field from it. */
-function TokenChip({ token }: { token: FieldToken }) {
+function TokenChip({ token, onOpen }: { token: FieldToken; onOpen?: () => void }) {
   const t = useT()
+  const name = 'min-w-0 flex-1 truncate rounded-[4px] bg-paper-deep px-1 text-left font-mono text-[10.5px] text-ink'
   return (
     <>
-      <span
-        className="min-w-0 flex-1 truncate rounded-[4px] bg-paper-deep px-1 font-mono text-[10.5px] text-ink"
-        title={t('inspector.tokenBound', { name: token.name })}
-      >
-        {token.name}
-      </span>
+      {onOpen ? (
+        <button
+          type="button"
+          className={cn(
+            name,
+            'cursor-pointer outline-none hover:bg-line-soft focus-visible:ring-2 focus-visible:ring-brand',
+          )}
+          title={t('inspector.tokenBound', { name: token.name })}
+          onClick={onOpen}
+        >
+          {token.name}
+        </button>
+      ) : (
+        <span className={name} title={t('inspector.tokenBound', { name: token.name })}>
+          {token.name}
+        </span>
+      )}
       <button
         type="button"
         aria-label={t('inspector.tokenDetach', { name: token.name })}
@@ -503,26 +517,46 @@ export function SelectField<T extends string>({
   )
 }
 
-/** Swatch + hex. Typing a hex or picking from the swatch commits; clearing
- *  the text removes the colour. */
+/** Swatch + hex. Typing a hex commits; clearing the text removes the
+ *  colour. The swatch opens the colour picker (Figma's: Custom and, given a
+ *  `library`, Libraries), whose drags preview as one gesture when the panel
+ *  provides one (PropertyScrubContext) and otherwise save on release. */
 export function ColorField({
   value,
+  alpha,
   label,
   placeholder,
   className,
   trailing,
   token,
+  library,
+  dimmed,
+  open: openProp,
+  onOpenChange,
+  tab: tabProp,
+  onTabChange,
   onCommit,
 }: {
   value: string | null
+  /** given, the picker edits opacity too and commits it as the second argument */
+  alpha?: number
   label?: string
   /** shown for a null value in place of "none" (a mixed colour) */
   placeholder?: string
   className?: string
-  /** a control after the hex: the token menu */
+  /** a control after the hex */
   trailing?: ReactNode
   token?: FieldToken
-  onCommit: (v: string | null) => void
+  /** the colour tokens the picker's Libraries tab offers */
+  library?: ColorLibrary
+  /** a hidden fill: shown faded */
+  dimmed?: boolean
+  /** the picker, controlled (a section's tokens button opens it on Libraries) */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  tab?: ColorPickerTab
+  onTabChange?: (tab: ColorPickerTab) => void
+  onCommit: (v: string | null, alpha?: number) => void
 }) {
   const t = useT()
   const shown = value ?? ''
@@ -531,9 +565,24 @@ export function ColorField({
   const [typed, setTyped] = useState(false)
   const selection = useWholeSelection(input, draft)
   const [seen, setSeen] = useState(shown)
+  const [openState, setOpenState] = useState(false)
+  const [tabState, setTabState] = useState<ColorPickerTab>('custom')
+  const open = openProp ?? openState
+  const tab = tabProp ?? tabState
+  const gesture = useContext(PropertyScrubContext)
+  /* without a gesture to preview in, a drag's last colour is saved on release */
+  const pending = useRef<{ hex: string; alpha: number } | null>(null)
   if (seen !== shown) {
     setSeen(shown)
     if (!typed) setDraft(shown)
+  }
+  function setOpen(next: boolean) {
+    setOpenState(next)
+    onOpenChange?.(next)
+  }
+  function setTab(next: ColorPickerTab) {
+    setTabState(next)
+    onTabChange?.(next)
   }
   function commit() {
     setTyped(false)
@@ -551,48 +600,117 @@ export function ColorField({
       if (hex !== value) onCommit(hex)
     } else setDraft(shown)
   }
+  function pick(next: { hex: string; alpha: number }, phase: ColorPhase) {
+    const send = () => (alpha === undefined ? onCommit(next.hex) : onCommit(next.hex, next.alpha))
+    if (phase === 'commit') return send()
+    if (gesture) {
+      if (phase === 'start') gesture.onStart()
+      if (phase === 'end') gesture.onEnd(false)
+      else send()
+      return
+    }
+    if (phase === 'end') {
+      const last = pending.current
+      pending.current = null
+      if (last && alpha === undefined) onCommit(last.hex)
+      else if (last) onCommit(last.hex, last.alpha)
+    } else pending.current = next
+  }
+  const swatch = token ? (token.swatch ?? 'transparent') : value ? colorCss(value, alpha) : 'transparent'
   return (
-    <label className={cn(fieldCls, 'gap-1.5', className)}>
-      <span className="relative size-3 flex-none overflow-hidden rounded-[3px] border border-line">
-        <span
-          className="absolute inset-0"
-          style={{ background: token ? (token.swatch ?? 'transparent') : (value ?? 'transparent') }}
-        />
-        {!token && (
-          <input
-            type="color"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverAnchor asChild>
+        <div className={cn(fieldCls, 'gap-1.5', dimmed && 'text-ink-faint', className)}>
+          <button
+            type="button"
             aria-label={label ? t('inspector.pickLabel', { label: label.toLowerCase() }) : t('inspector.pickColour')}
-            className="absolute -inset-1 cursor-pointer opacity-0"
-            value={value ?? '#ffffff'}
-            onChange={(e) => onCommit(e.target.value)}
-          />
-        )}
-      </span>
-      {token ? (
-        <TokenChip token={token} />
-      ) : (
-        <input
-          ref={input}
-          aria-label={label}
-          className={cn(
-            'w-full min-w-0 bg-transparent font-mono text-[11px] uppercase text-ink outline-none placeholder:normal-case placeholder:text-ink-faint',
-            trailing && 'group-hover:pr-5',
+            aria-expanded={open}
+            onClick={() => {
+              if (token && library) setTab('libraries')
+              else if (!open) setTab('custom')
+              setOpen(!open)
+            }}
+            className={cn(
+              'relative size-3.5 flex-none cursor-pointer overflow-hidden rounded-[3px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)] outline-none focus-visible:ring-2 focus-visible:ring-brand',
+              dimmed && 'opacity-40',
+            )}
+            style={SWATCH_CHECKER}
+          >
+            <span className="absolute inset-0" style={{ background: swatch }} />
+          </button>
+          {token ? (
+            <TokenChip
+              token={token}
+              onOpen={
+                library
+                  ? () => {
+                      setTab('libraries')
+                      setOpen(true)
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <input
+              ref={input}
+              aria-label={label}
+              className={cn(
+                'w-full min-w-0 bg-transparent font-mono text-[11px] uppercase text-ink outline-none placeholder:normal-case placeholder:text-ink-faint',
+                dimmed && 'text-ink-faint',
+                trailing && 'group-hover:pr-5',
+              )}
+              value={draft}
+              placeholder={placeholder ?? t('inspector.colorNone')}
+              onSelect={selection.onSelect}
+              onChange={(e) => {
+                selection.onChange()
+                setTyped(true)
+                setDraft(e.target.value)
+              }}
+              onBlur={commit}
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            />
           )}
-          value={draft}
-          placeholder={placeholder ?? t('inspector.colorNone')}
-          onSelect={selection.onSelect}
-          onChange={(e) => {
-            selection.onChange()
-            setTyped(true)
-            setDraft(e.target.value)
-          }}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          {trailing && (
+            <span className={cn('absolute inset-y-0 flex items-center', token ? 'right-7' : 'right-1')}>
+              {trailing}
+            </span>
+          )}
+        </div>
+      </PopoverAnchor>
+      <PopoverContent
+        side="left"
+        align="start"
+        sideOffset={20}
+        className="w-[240px] overflow-x-hidden p-0"
+        /* the canvas's own shortcuts (arrows nudge, ⌫ deletes) stay out of the picker */
+        onKeyDown={(e) => e.stopPropagation()}
+        /* Esc closes the picker and nothing else: the canvas would drop the selection */
+        onEscapeKeyDown={(e) => e.stopPropagation()}
+        onOpenAutoFocus={(e) => e.preventDefault()}
+      >
+        <ColorPicker
+          value={value}
+          alpha={alpha}
+          library={library}
+          tab={tab}
+          onTabChange={setTab}
+          onChange={pick}
+          onClose={() => setOpen(false)}
         />
-      )}
-      {trailing && (
-        <span className={cn('absolute inset-y-0 flex items-center', token ? 'right-7' : 'right-1')}>{trailing}</span>
-      )}
-    </label>
+      </PopoverContent>
+    </Popover>
   )
+}
+
+const SWATCH_CHECKER = {
+  backgroundImage: 'conic-gradient(#d4d4d4 25%, #fff 0 50%, #d4d4d4 0 75%, #fff 0)',
+  backgroundSize: '6px 6px',
+}
+
+/** A field's swatch: its hex at its alpha. */
+function colorCss(hex: string, alpha: number | undefined): string {
+  if (alpha === undefined || alpha >= 1) return hex
+  const n = parseInt(hex.slice(1), 16)
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
 }

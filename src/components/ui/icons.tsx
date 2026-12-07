@@ -83,6 +83,7 @@ import {
   LogOut,
   Menu,
   Minus,
+  Pipette,
   MousePointer2,
   MessageCircle,
   MessageSquare,
@@ -362,6 +363,28 @@ export const WebIcon = icon(Globe)
 /** a live app broadcasting its screens — the design-sync import */
 export const RadioTowerIcon = icon(RadioTower)
 export const MinusIcon = icon(Minus)
+export const EyedropperIcon = icon(Pipette)
+
+/** Figma's styles glyph: four dots, for the tokens and libraries a field can bind. */
+export function StylesIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={ICON_STROKE}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      {...sized(props)}
+    >
+      <circle cx="7.5" cy="7.5" r="3" />
+      <circle cx="16.5" cy="7.5" r="3" />
+      <circle cx="7.5" cy="16.5" r="3" />
+      <circle cx="16.5" cy="16.5" r="3" />
+    </svg>
+  )
+}
 /** zoom to fit: the four corners of the viewport */
 /** sharing a canvas: the box with the arrow leaving it upward */
 export const ShareUpIcon = icon(Share)

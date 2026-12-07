@@ -181,6 +181,9 @@ export function rootFill(): FrameFill {
   const shorthand = el.style.getPropertyValue('background').trim()
   if (color) inline['background-color'] = color
   else if (/^var\(\s*--[\w-]+\s*\)$/.test(shorthand)) inline['background-color'] = shorthand
+  // A hidden fill keeps its paint here (the Fill row's eye).
+  const hidden = el.style.getPropertyValue('--doop-hidden-fill')
+  if (hidden) inline['--doop-hidden-fill'] = hidden
   return {
     selector: el === body ? 'body' : 'html',
     backgroundColor: cs.backgroundColor,

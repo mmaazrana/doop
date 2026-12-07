@@ -16,6 +16,7 @@ import { models } from './models'
 import { canvas } from './canvas'
 import { stage } from './stage'
 import { inspector } from './inspector'
+import { colorPicker } from './colorPicker'
 import { panels } from './panels'
 import { automations } from './automations'
 import { workspace } from './workspace'
@@ -44,6 +45,7 @@ export const ptBR: Catalog = {
   canvas,
   stage,
   inspector,
+  colorPicker,
   panels,
   automations,
   workspace,

@@ -16,6 +16,7 @@ type FillWindow = { elementPanelHarness: FillHarness }
 
 const FILL = 'input[aria-label="Fill color"]'
 const OPACITY = 'input[aria-label="Fill opacity"]'
+const ADD_FILL = 'button[aria-label="Add fill"]'
 
 /** The frame Inspector's Fill: the frame's own background, edited with the
  *  element panel's Fill section through the live frame. */
@@ -42,7 +43,7 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     const frame = (await (await page.waitForSelector('iframe'))!.contentFrame())!
     await frame.waitForSelector('#content')
     await page.evaluate(() => (window as unknown as FillWindow).elementPanelHarness.inspectFrame())
-    await page.waitForSelector(FILL)
+    await page.waitForSelector(`${FILL}, ${ADD_FILL}`)
     return frame
   }
 
@@ -69,7 +70,14 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
 
   it('paints an unfilled frame on its body and saves it, undoably', async () => {
     const frame = await open('<!doctype html><html><head></head><body><p id="content">Hi</p></body></html>')
-    expect(await page.$eval(FILL, (el) => (el as HTMLInputElement).value)).toBe('')
+    /* an unfilled frame offers + rather than an empty row, as Figma does; + adds white */
+    expect(await page.$(FILL)).toBeNull()
+    await page.click(ADD_FILL)
+    await page.waitForFunction(
+      (sel) => (document.querySelector(sel) as HTMLInputElement | null)?.value === '#ffffff',
+      {},
+      FILL,
+    )
 
     await typeFill('ff0000')
     await frame.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(255, 0, 0)')
@@ -86,7 +94,7 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     /* edits a moment apart coalesce into one undo step, as an element's styles do */
     await page.evaluate(() => (window as unknown as FillWindow).elementPanelHarness.undo())
     await frame.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)')
-    await page.waitForFunction((sel) => (document.querySelector(sel) as HTMLInputElement).value === '', {}, FILL)
+    await page.waitForSelector(ADD_FILL)
   }, 30_000)
 
   it('edits the root when only <html> paints the frame', async () => {
@@ -110,7 +118,7 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
         { name: '--brand', type: 'color', value: '#123456', order: 0, updatedAt: 0, updatedBy: 'Tester' },
       ]),
     )
-    await page.click('label:has(input[aria-label="Fill color"]) button[aria-label="Use a token"]')
+    await page.click('button[aria-label="Tokens and libraries"]')
     await (await page.waitForSelector('[data-slot="popover-content"] [role="option"]'))!.click()
     await frame.waitForFunction(() => document.body.style.backgroundColor === 'var(--brand)')
     await expect.poll(() => saved.html).toContain('background-color: var(--brand)')

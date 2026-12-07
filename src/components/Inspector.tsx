@@ -558,6 +558,7 @@ function FrameFillSection({ frame }: { frame: Frame }) {
         selector={selector}
         info={{ backgroundColor: fill.backgroundColor, inline: fill.inline, vector: null, image: fill.image }}
         apply={apply}
+        newFill="#ffffff"
       />
     </PropertyScrubContext.Provider>
   )

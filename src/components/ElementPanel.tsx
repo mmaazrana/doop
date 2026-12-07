@@ -65,8 +65,10 @@ import {
 import { TOKEN_TYPE_LABEL, TokenSwatch } from './TokensPanel'
 import { api } from '../lib/api'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
-import { BracesIcon, PlusIcon } from './ui/icons'
+import { BracesIcon, MinusIcon, PlusIcon, StylesIcon } from './ui/icons'
 import type { FieldToken } from './ui/property-field'
+import type { ColorLibrary, ColorPickerTab } from './ui/color-picker'
+import { parseColor, toHex } from '../lib/colorModel'
 import {
   AlignCenterIcon,
   AlignJustifyIcon,
@@ -761,30 +763,64 @@ function useTokenFields(frame: Frame, info: PaintInfo, apply: (styles: StylePatc
       onPick={(name) => apply({ [property]: `var(${name})`, ...extra })}
     />
   )
-  return { tokens, bound, chip, menu }
+  /** the colour picker's Libraries tab for a property: bind a colour token, or make one */
+  const library = (property: string, extra: StylePatch = {}): ColorLibrary => ({
+    tokens,
+    theme,
+    bound: bound(property)?.name,
+    onPick: (name) => apply({ [property]: `var(${name})`, ...extra }),
+    onCreate: async (name, value) => {
+      await createColorToken(frame.canvasId, name, value)
+      apply({ [property]: `var(${name})`, ...extra })
+    },
+  })
+  return { tokens, theme, bound, chip, menu, library }
+}
+
+/** Makes a colour token; the room sends the new list too, applying it now shows the chip at once. */
+async function createColorToken(canvasId: string, name: string, value: string) {
+  const { results, tokens: next } = await api.createTokens(canvasId, [{ name, type: 'color', value }])
+  const [result] = results
+  if (result?.result === 'error') throw new Error(result.message)
+  const state = useStore.getState()
+  if (state.canvas?.id === canvasId) state.setTokensLocal(next, state.canvas.tokenThemes ?? [])
 }
 
 /* a colour and its number (fill opacity, stroke width): the number's column
    fits "100 %" and a two-digit "12 px" whole, the same in every such row */
 const COLOR_ROW = 'grid grid-cols-[minmax(0,1fr)_72px] gap-1.5'
 
-/** The Fill section: the paint's colour and opacity, token-bindable, and an
- *  image fill when the layer has one. The frame Inspector shows the same
- *  section for the frame's own fill. */
+/** Where a hidden fill keeps its paint, as Figma keeps a hidden fill in the
+ *  layer: the colour (or `var(--token)`) the fill shows again with. */
+const HIDDEN_FILL = '--doop-hidden-fill'
+
+const rowButton = 'size-[26px] flex-none text-ink-faint hover:bg-paper-deep hover:text-ink'
+
+/** The Fill section, as Figma's: the paint's colour and opacity, token-bindable
+ *  through the picker's Libraries tab, an eye that hides it (the paint is kept,
+ *  `HIDDEN_FILL`) and a minus that removes it; + adds one to a layer without.
+ *  An image fill shows above when the layer has one. The frame Inspector
+ *  shows the same section for the frame's own fill. */
 export function FillSection({
   frame,
   selector,
   info,
   apply,
+  newFill = '#d9d9d9',
 }: {
   frame: Frame
   selector: string
   info: PaintInfo & { image?: ElementInfo['image'] }
   apply: (styles: StylePatch) => void
+  /** the colour + adds */
+  newFill?: string
 }) {
   const t = useT()
-  const { chip, menu } = useTokenFields(frame, info, apply)
+  const { tokens, theme, chip, library } = useTokenFields(frame, info, apply)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pickerTab, setPickerTab] = useState<ColorPickerTab>('custom')
   const paint = paintProperties(info)
+  const paintInline = info.vector ? { ...info.inline, ...info.vector.inline } : info.inline
   const fillColor = info.vector ? info.vector.fill : info.backgroundColor
   const fill = rgbToHex(fillColor, true)
   /* a vector's fill-opacity counts into its fill's alpha, as Figma shows one opacity */
@@ -802,38 +838,167 @@ export function FillSection({
   }
   /* the fill as the document has it: a translucent one keeps its alpha */
   const fillLiteral = fill && fillAlpha < 1 ? fillColor : fill
+  const boundFill = chip(paint.fill, fillLiteral)
+
+  /* hidden: the kept paint is what the row shows and edits */
+  const hidden = info.inline[HIDDEN_FILL]?.trim() || null
+  const hiddenAlias = hidden ? aliasOf(hidden) : null
+  const hiddenToken = hiddenAlias ? tokens.find((token) => token.name === hiddenAlias) : undefined
+  const hiddenColor = hidden && !hiddenAlias ? parseColor(hidden) : null
+  const hasFill =
+    !!hidden ||
+    !!boundFill ||
+    fillAlpha > 0 ||
+    !['', 'transparent', 'none'].includes((paintInline[paint.fill] ?? '').trim())
+
+  const hex = hidden ? (hiddenColor ? toHex(hiddenColor) : null) : fillAlpha === 0 && fill === '#000000' ? null : fill
+  const alpha = hidden ? (hiddenColor?.a ?? 1) : fillAlpha
+  const token = hidden
+    ? fieldToken(hiddenToken, tokens, theme, () =>
+        apply({ [HIDDEN_FILL]: resolveToken(tokens, hiddenToken!.name, theme) ?? '#000000' }),
+      )
+    : boundFill
+
+  /* what hiding keeps: the bound token, else the colour at its alpha */
+  const shownPaint = (): string | null => {
+    const written = (paintInline[paint.fill] ?? '').trim()
+    if (aliasOf(written)) return written
+    if (!fill) return null
+    return fillAlpha < 1 ? colorWithAlpha(fill, fillAlpha) : fill
+  }
+  const cleared: StylePatch = info.vector ? { fill: 'none' } : { 'background-color': 'transparent' }
+
+  function commitColor(v: string | null, a: number = alpha) {
+    if (hidden) {
+      apply({ [HIDDEN_FILL]: v ? (a < 1 ? colorWithAlpha(v, a) : v) : null })
+      return
+    }
+    apply(fillPatch(v, fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : a))
+  }
+  function toggleHidden() {
+    if (!hidden) {
+      const kept = shownPaint()
+      if (kept) apply({ ...cleared, [HIDDEN_FILL]: kept })
+      return
+    }
+    const restore: StylePatch = hiddenAlias
+      ? { [paint.fill]: hidden, ...(info.vector ? { 'fill-opacity': '1' } : {}) }
+      : hiddenColor
+        ? fillPatch(toHex(hiddenColor), hiddenColor.a)
+        : {}
+    apply({ ...restore, [HIDDEN_FILL]: null })
+  }
+
   return (
-    <PropertySection title={t('inspector.sectionFill')}>
+    <PropertySection
+      title={t('inspector.sectionFill')}
+      action={
+        <span className="flex items-center gap-0.5">
+          {hasFill && (
+            <Tooltip label={t('colorPicker.fillTokens')} side="bottom">
+              <Button
+                variant="bare"
+                size="icon-sm"
+                className={cn(rowButton, 'size-[22px]')}
+                aria-label={t('colorPicker.fillTokens')}
+                onClick={() => {
+                  setPickerTab('libraries')
+                  setPickerOpen(true)
+                }}
+              >
+                <StylesIcon size={13} />
+              </Button>
+            </Tooltip>
+          )}
+          {!hasFill && (
+            <Tooltip label={t('colorPicker.addFill')} side="bottom">
+              <Button
+                variant="bare"
+                size="icon-sm"
+                className={cn(rowButton, 'size-[22px]')}
+                aria-label={t('colorPicker.addFill')}
+                onClick={() => apply(fillPatch(newFill, 1))}
+              >
+                <PlusIcon size={14} />
+              </Button>
+            </Tooltip>
+          )}
+        </span>
+      }
+    >
       {info.image && (
         <ImageFill key={`${frame.id}:${selector}`} frame={frame} selector={selector} image={info.image} apply={apply} />
       )}
-      <div className={COLOR_ROW}>
-        <ColorField
-          label={t('inspector.fillColor')}
-          value={fillAlpha === 0 && fill === '#000000' ? null : fill}
-          token={chip(paint.fill, fillLiteral)}
-          trailing={menu(
-            paint.fill,
-            ['color'],
-            fillLiteral,
-            'inline',
-            /* a token carries its own alpha: a vector's earlier fill-opacity goes */
-            info.vector ? { 'fill-opacity': '1' } : {},
-          )}
-          onCommit={(v) => apply(fillPatch(v, fillAlpha === 0 && (!fill || fill === '#000000') ? 1 : fillAlpha))}
-        />
-        <NumberField
-          label={t('inspector.fillOpacity')}
-          prefix={<DropletIcon size="rail" />}
-          max={100}
-          slider={[0, 100]}
-          value={Math.round(fillAlpha * 100)}
-          unit="%"
-          onCommit={(v) =>
-            apply(info.vector && !fill ? { 'fill-opacity': String(v / 100) } : fillPatch(fill ?? fillColor, v / 100))
-          }
-        />
-      </div>
+      {hasFill && (
+        <div className="flex items-center gap-0.5">
+          <div className="flex min-w-0 flex-1 gap-px">
+            <ColorField
+              label={t('inspector.fillColor')}
+              className={cn(!token && 'rounded-r-none')}
+              value={hex}
+              alpha={alpha}
+              dimmed={!!hidden}
+              token={token}
+              library={library(
+                hidden ? HIDDEN_FILL : paint.fill,
+                /* a token carries its own alpha: a vector's earlier fill-opacity goes */
+                info.vector && !hidden ? { 'fill-opacity': '1' } : {},
+              )}
+              open={pickerOpen}
+              onOpenChange={setPickerOpen}
+              tab={pickerTab}
+              onTabChange={setPickerTab}
+              onCommit={(v, a) => commitColor(v, a)}
+            />
+            {!token && (
+              <NumberField
+                label={t('inspector.fillOpacity')}
+                className={cn('w-[58px] flex-none rounded-l-none', hidden && 'text-ink-faint')}
+                max={100}
+                slider={[0, 100]}
+                value={Math.round(alpha * 100)}
+                unit="%"
+                disabled={!!hiddenAlias}
+                onCommit={(v) => {
+                  if (hidden) {
+                    if (hiddenColor) commitColor(toHex(hiddenColor), v / 100)
+                    return
+                  }
+                  apply(
+                    info.vector && !fill ? { 'fill-opacity': String(v / 100) } : fillPatch(fill ?? fillColor, v / 100),
+                  )
+                }}
+              />
+            )}
+          </div>
+          <Tooltip label={hidden ? t('colorPicker.showFill') : t('colorPicker.hideFill')} side="bottom">
+            <Button
+              variant="bare"
+              size="icon-sm"
+              className={cn(rowButton, hidden && 'text-ink')}
+              aria-label={hidden ? t('colorPicker.showFill') : t('colorPicker.hideFill')}
+              aria-pressed={!!hidden}
+              onClick={toggleHidden}
+            >
+              {hidden ? <EyeClosedIcon size="rail" /> : <EyeIcon size="rail" />}
+            </Button>
+          </Tooltip>
+          <Tooltip label={t('colorPicker.removeFill')} side="bottom">
+            <Button
+              variant="bare"
+              size="icon-sm"
+              className={rowButton}
+              aria-label={t('colorPicker.removeFill')}
+              onClick={() => {
+                setPickerOpen(false)
+                apply({ ...cleared, [HIDDEN_FILL]: null })
+              }}
+            >
+              <MinusIcon size="rail" />
+            </Button>
+          </Tooltip>
+        </div>
+      )}
     </PropertySection>
   )
 }
@@ -853,7 +1018,7 @@ function DesignTab({
 }) {
   const library = useCanvasFonts((state) => state.fonts)
   const customFamilies = libraryFamilies(library)
-  const { tokens, bound, chip, menu } = useTokenFields(frame, info, apply)
+  const { tokens, bound, chip, menu, library: colorLibrary } = useTokenFields(frame, info, apply)
 
   /* a library family offers only the weights it was uploaded with; picking
      one it lacks would just show the browser's faux bold */
@@ -1188,7 +1353,7 @@ function DesignTab({
             label={t('inspector.borderColor')}
             value={borderColor}
             token={chip(paint.stroke, strokeLiteral)}
-            trailing={menu(paint.stroke, ['color'], strokeLiteral, 'inline', strokeOn)}
+            library={colorLibrary(paint.stroke, strokeOn)}
             onCommit={(v) =>
               apply(
                 info.vector
@@ -1297,7 +1462,7 @@ function DesignTab({
               value={mixed.color ? null : rgbToHex(info.color)}
               placeholder={t('inspector.mixed')}
               token={chip('color', textLiteral)}
-              trailing={menu('color', ['color'], textLiteral)}
+              library={colorLibrary('color')}
               onCommit={(v) => apply({ color: v })}
             />
           </PropertyRow>
