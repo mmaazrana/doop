@@ -1905,7 +1905,7 @@ function TextContent({ frame, selector }: { frame: Frame; selector: string }) {
         aria-label={t('inspector.textContent')}
         placeholder={t('inspector.textContentPlaceholder')}
         rows={2}
-        className="min-h-[52px] w-full resize-y rounded-row bg-sub px-2 py-1.5 font-mono text-caption font-normal focus-visible:ring-1 focus-visible:ring-ink-faint/40 md:text-caption"
+        className="block max-h-[min(10rem,30dvh)] min-h-[52px] w-full field-sizing-content resize-y overflow-y-auto rounded-row bg-sub px-2 py-1.5 font-mono text-caption font-normal focus-visible:ring-1 focus-visible:ring-ink-faint/40 md:text-caption"
         value={draft}
         onFocus={() => setTyping(true)}
         onBlur={() => {
