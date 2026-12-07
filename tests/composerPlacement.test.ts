@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMPOSER_GAP, COMPOSER_WIDTH, placeComposer } from '../src/lib/composerPlacement'
+import { COMPOSER_GAP, COMPOSER_WIDTH, liftIntoView, placeComposer } from '../src/lib/composerPlacement'
 
 /**
  * The canvas-comment composer hangs off its pin: to the right when that
@@ -41,5 +41,24 @@ describe('placeComposer', () => {
     const tiny = placeComposer(100, 0, 200)
     const [l] = span(100, tiny)
     expect(l).toBeGreaterThanOrEqual(0)
+  })
+})
+
+describe('liftIntoView', () => {
+  const phone = { top: 0, bottom: 844 }
+
+  it('leaves a composer that fits where it is', () => {
+    expect(liftIntoView({ top: 300, bottom: 420 }, phone)).toBe(0)
+  })
+
+  it('lifts a composer under a low pin until its Post button is on screen', () => {
+    const lift = liftIntoView({ top: 782, bottom: 892 }, phone)
+    expect(892 + lift).toBeLessThanOrEqual(844)
+    expect(782 + lift).toBeGreaterThanOrEqual(0)
+  })
+
+  it('keeps the top on screen when the open keyboard leaves less room than the composer needs', () => {
+    const keyboardUp = { top: 0, bottom: 120 }
+    expect(300 + liftIntoView({ top: 300, bottom: 420 }, keyboardUp)).toBeGreaterThanOrEqual(0)
   })
 })

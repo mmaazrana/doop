@@ -176,9 +176,9 @@ export function PrototypeComments({
   }
 
   function submit(text: string, mentions: string[]) {
-    if (!compose) return
+    if (!compose) return Promise.resolve()
     const { hit, point } = compose
-    api
+    return api
       .addComment(frame.id, {
         selector: hit.selector,
         ...(hit.elementId ? { elementId: hit.elementId } : {}),
@@ -189,12 +189,14 @@ export function PrototypeComments({
         y: point.y,
         elementOrigin: { x: hit.rect.x, y: hit.rect.y },
       })
-      .then(() => posthog.capture('element_comment_created', { via: 'prototype' }))
+      .then(() => {
+        posthog.capture('element_comment_created', { via: 'prototype' })
+        setCompose(null)
+      })
       .catch((err) => {
         if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-        else console.error(err)
+        throw err
       })
-    setCompose(null)
   }
 
   const world: CSSProperties & Record<'--zoom', number> = {

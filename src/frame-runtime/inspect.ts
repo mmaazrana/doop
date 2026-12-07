@@ -160,6 +160,8 @@ export function inspect(selector: unknown): ElementInfo | null {
     textMixed: textSummary.mixed,
     fontFamilies,
     textAlign: cs.textAlign,
+    lineHeight: cs.lineHeight,
+    letterSpacing: cs.letterSpacing,
     direction: cs.direction,
   }
 }

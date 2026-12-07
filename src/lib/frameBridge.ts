@@ -149,6 +149,10 @@ export interface ElementInfo {
   /** Font faces declared by this frame, including linked web fonts. */
   fontFamilies: string[]
   textAlign: string
+  /** computed `line-height`: `normal` or px */
+  lineHeight: string
+  /** computed `letter-spacing`: `normal` or px */
+  letterSpacing: string
   direction: string
 }
 

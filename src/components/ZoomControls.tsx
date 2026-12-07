@@ -67,6 +67,7 @@ export function ZoomControls({
 
   return (
     <Toolbar
+      data-bottom-chrome
       className={cn(
         'editor-controls absolute bottom-[calc(50px+env(safe-area-inset-bottom))] z-[35] h-9 gap-0.5 px-0.5 py-0 md:px-1 md:py-0 transition-[right] duration-150 ease-[ease] md:bottom-3.5',
         /* on phones the tool strip runs along the bottom, with its drawing hint above it */

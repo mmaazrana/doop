@@ -124,6 +124,18 @@ describe('replying to a comment', () => {
     expect(actions.takeAgentCommentsFor(CANVAS, AGENT, 'alice')).toEqual([])
   })
 
+  it('reopens a resolved thread so it takes replies again, leaving finished agent requests done', async () => {
+    const parent = await root()
+    const request = actions.replyToComment(parent.id, `@${DEFAULT_ROLE_ID} bigger`, 'alice', 'alice')!
+    actions.resolveComment(parent.id, 'alice')
+    expect(actions.reopenComment(request.id, 'bob')?.id).toBe(parent.id)
+    expect(actions.findComment(parent.id)?.resolvedAt).toBeUndefined()
+    expect(actions.findComment(request.id)?.resolvedAt).toBeDefined()
+    expect(actions.takeAgentCommentsFor(CANVAS, AGENT, 'alice')).toEqual([])
+    expect(actions.replyToComment(parent.id, 'One more thing', 'bob')).toBeDefined()
+    expect(actions.reopenComment('missing', 'bob')).toBeUndefined()
+  })
+
   it('resolving a reply leaves the thread open', async () => {
     const parent = await root()
     const reply = actions.replyToComment(parent.id, `@${DEFAULT_ROLE_ID} bigger`, 'alice', 'alice')!

@@ -101,6 +101,7 @@ import {
   EyeClosedIcon,
 } from './ui/icons'
 import { Switch } from './ui/switch'
+import { Disclosure } from './ui/collapsible'
 import { Segmented, SegmentedItem } from './ui/segmented'
 import {
   ColorField,
@@ -112,6 +113,7 @@ import {
   PropertySection,
   SelectField,
   StaticField,
+  TextField,
 } from './ui/property-field'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { LayerExportSection } from './LayerExportSection'
@@ -142,6 +144,28 @@ function readTab(): Tab {
 /** The element properties rail — the second panel at the right, opened from
  *  a Layers row. Reads the element's computed styles out of the live frame
  *  and writes edits back as inline styles; the HTML tab edits its markup. */
+const TEXT_TAGS = new Set([
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
+  'span',
+  'a',
+  'label',
+  'li',
+  'blockquote',
+  'figcaption',
+  'small',
+  'strong',
+  'em',
+  'b',
+  'i',
+  'button',
+])
+
 export function ElementPanel({
   frame,
   selector,
@@ -1279,8 +1303,143 @@ function DesignTab({
             : 'right'
           : el.textAlign,
     ) ?? ''
+  const textFirst = selection.every((el) => el.hasText && TEXT_TAGS.has(el.tag))
+  const textSection = selection.every((el) => el.hasText) && (
+    <PropertySection title={t('inspector.sectionText')}>
+      <PropertyRow label={t('inspector.rowFont')}>
+        <span className="group flex min-w-0 flex-1 items-center gap-1.5">
+          <SelectField
+            label={t('inspector.fontFamily')}
+            value={
+              bound('font-family') ? info.inline['font-family']! : textMixed('fontFamily') ? null : info.fontFamily
+            }
+            placeholder={t('inspector.mixed')}
+            options={[
+              ...sortTokens(tokens.filter((token) => token.type === 'fontFamily')).map((token) => ({
+                value: `var(${token.name})`,
+                label: tokenLabel(token.name),
+                group: t('inspector.fontGroupTokens'),
+              })),
+              ...fontOptions(
+                info,
+                customFamilies,
+                {
+                  custom: t('inspector.fontGroupCustom'),
+                  frame: t('inspector.fontGroupFrame'),
+                  web: t('inspector.fontGroupWeb'),
+                  device: t('inspector.fontGroupDevice'),
+                },
+                t,
+              ),
+            ]}
+            onChange={(v) => apply({ 'font-family': v })}
+          />
+          {menu('font-family', ['fontFamily'], (el) => el.fontFamily, 'beside')}
+        </span>
+      </PropertyRow>
+      <PropertyRow label={t('inspector.rowSize')}>
+        <NumberField
+          label={t('inspector.fontSize')}
+          prefix={<TextSizeIcon size="rail" />}
+          value={textMixed('fontSize') ? null : info.fontSize}
+          placeholder={t('inspector.mixed')}
+          unit="px"
+          token={chip('font-size', sizeLiteral)}
+          trailing={menu('font-size', ['fontSize'], sizeLiteral)}
+          onCommit={(v) => apply({ 'font-size': `${v}px` })}
+        />
+      </PropertyRow>
+      <PropertyRow label={t('inspector.rowLineHeight')}>
+        <span className="group flex min-w-0 flex-1 items-center gap-1.5">
+          <TextField
+            label={t('inspector.lineHeight')}
+            value={
+              selection.some((el) => el.lineHeight !== info.lineHeight)
+                ? ''
+                : (info.inline['line-height'] ?? info.lineHeight)
+            }
+            mixed={selection.some((el) => el.lineHeight !== info.lineHeight)}
+            placeholder={t('inspector.mixed')}
+            onCommit={(v) => apply({ 'line-height': v.trim() || null })}
+          />
+          {menu('line-height', ['lineHeight'], (el) => el.lineHeight, 'beside')}
+        </span>
+      </PropertyRow>
+      <PropertyRow label={t('inspector.rowLetterSpacing')}>
+        <span className="group flex min-w-0 flex-1 items-center gap-1.5">
+          <TextField
+            label={t('inspector.letterSpacing')}
+            value={
+              selection.some((el) => el.letterSpacing !== info.letterSpacing)
+                ? ''
+                : (info.inline['letter-spacing'] ?? info.letterSpacing)
+            }
+            mixed={selection.some((el) => el.letterSpacing !== info.letterSpacing)}
+            placeholder={t('inspector.mixed')}
+            onCommit={(v) => apply({ 'letter-spacing': v.trim() || null })}
+          />
+          {menu('letter-spacing', ['letterSpacing'], (el) => el.letterSpacing, 'beside')}
+        </span>
+      </PropertyRow>
+      <PropertyRow label={t('inspector.rowWeight')}>
+        <span className="group flex min-w-0 flex-1 items-center gap-1.5">
+          <SelectField
+            label={t('inspector.fontWeight')}
+            value={
+              bound('font-weight') ? info.inline['font-weight']! : textMixed('fontWeight') ? null : info.fontWeight
+            }
+            placeholder={t('inspector.mixed')}
+            options={[
+              ...sortTokens(tokens.filter((token) => token.type === 'fontWeight')).map((token) => ({
+                value: `var(${token.name})`,
+                label: tokenLabel(token.name),
+                group: t('inspector.fontGroupTokens'),
+              })),
+              ...[...new Set([...weights, info.fontWeight])]
+                .sort((a, b) => Number(a) - Number(b))
+                .map((w) => ({ value: w, label: w })),
+            ]}
+            onChange={(v) => apply({ 'font-weight': v })}
+          />
+          {menu('font-weight', ['fontWeight'], (el) => el.fontWeight, 'beside')}
+        </span>
+      </PropertyRow>
+      <PropertyRow label={t('inspector.rowColor')}>
+        <ColorField
+          value={textMixed('color') ? null : rgbToHex(info.color)}
+          commitPickerOnChange={multiple}
+          mixed={multiple && textMixed('color')}
+          placeholder={t('inspector.mixed')}
+          token={chip('color', textLiteral)}
+          library={colorLibrary('color')}
+          onCommit={(v) => apply({ color: v })}
+        />
+      </PropertyRow>
+      <PropertyRow label={t('inspector.rowAlign')}>
+        <Segmented
+          aria-label={t('inspector.textAlignment')}
+          className="w-full gap-1 rounded-none bg-transparent p-0"
+          value={textAlign}
+          onValueChange={(v) => apply({ 'text-align': v })}
+        >
+          {ALIGNS.map(({ value, label, Icon }) => (
+            <SegmentedItem
+              key={value}
+              value={value}
+              aria-label={t(label)}
+              title={t(label)}
+              className="grid h-[26px] min-h-0 flex-1 place-items-center rounded-[7px] bg-sub p-0 hover:bg-paper-deep sm:flex-1"
+            >
+              <Icon size="rail" />
+            </SegmentedItem>
+          ))}
+        </Segmented>
+      </PropertyRow>
+    </PropertySection>
+  )
   return (
     <>
+      {textFirst && textSection}
       <PropertySection title={t('inspector.sectionAlignment')}>
         <div className="flex gap-1" role="group" aria-label={t('inspector.layerAlignment')}>
           {LAYER_ALIGNS.map(({ axis, edge, label, Icon }) => (
@@ -1368,17 +1527,6 @@ function DesignTab({
             onChange={(v) => apply({ position: v })}
           />
         </PropertyRow>
-        {!multiple && (
-          <PropertyRow label={t('inspector.rowOrder')}>
-            <StaticField>
-              {info.index}
-              <FieldUnit>
-                {t('inspector.orderOf', { count: info.count })}
-                {parentLayout(info) && ` · ${parentLayout(info)}`}
-              </FieldUnit>
-            </StaticField>
-          </PropertyRow>
-        )}
       </PropertySection>
       <PropertySection
         title={t('inspector.sectionLayout')}
@@ -1432,23 +1580,6 @@ function DesignTab({
             </div>
           ))}
         </div>
-        <PropertyRow label={t('inspector.rowMinWidth')}>
-          <LengthField
-            label={t('inspector.minimumWidth')}
-            value={minWidth}
-            placeholder={minWidth === null ? t('inspector.mixed') : 'auto'}
-            onCommit={(v) => apply({ 'min-width': lengthValue(v) })}
-          />
-        </PropertyRow>
-        <PropertyRow label={t('inspector.rowDisplay')}>
-          <SelectField
-            label={t('inspector.display')}
-            value={common(displayValue)}
-            placeholder={placeholder}
-            options={DISPLAYS}
-            onChange={(v) => apply({ display: v })}
-          />
-        </PropertyRow>
         {!isFlex && (
           <>
             {selection.every((el) => el.display.includes('grid')) && (
@@ -1579,107 +1710,39 @@ function DesignTab({
           </p>
         )}
       </PropertySection>
-      {selection.every((el) => el.hasText) && (
-        <PropertySection title={t('inspector.sectionText')}>
-          <PropertyRow label={t('inspector.rowFont')}>
-            <span className="group flex min-w-0 flex-1 items-center gap-1.5">
-              <SelectField
-                label={t('inspector.fontFamily')}
-                value={
-                  bound('font-family') ? info.inline['font-family']! : textMixed('fontFamily') ? null : info.fontFamily
-                }
-                placeholder={t('inspector.mixed')}
-                options={[
-                  ...sortTokens(tokens.filter((token) => token.type === 'fontFamily')).map((token) => ({
-                    value: `var(${token.name})`,
-                    label: tokenLabel(token.name),
-                    group: t('inspector.fontGroupTokens'),
-                  })),
-                  ...fontOptions(
-                    info,
-                    customFamilies,
-                    {
-                      custom: t('inspector.fontGroupCustom'),
-                      frame: t('inspector.fontGroupFrame'),
-                      web: t('inspector.fontGroupWeb'),
-                      device: t('inspector.fontGroupDevice'),
-                    },
-                    t,
-                  ),
-                ]}
-                onChange={(v) => apply({ 'font-family': v })}
-              />
-              {menu('font-family', ['fontFamily'], (el) => el.fontFamily, 'beside')}
-            </span>
-          </PropertyRow>
-          <PropertyRow label={t('inspector.rowSize')}>
-            <NumberField
-              label={t('inspector.fontSize')}
-              prefix={<TextSizeIcon size="rail" />}
-              value={textMixed('fontSize') ? null : info.fontSize}
-              placeholder={t('inspector.mixed')}
-              unit="px"
-              token={chip('font-size', sizeLiteral)}
-              trailing={menu('font-size', ['fontSize'], sizeLiteral)}
-              onCommit={(v) => apply({ 'font-size': `${v}px` })}
+      {!textFirst && textSection}
+      <Disclosure label={t('inspector.advanced')} className="px-3 py-2 text-label text-ink-soft">
+        <div className="space-y-2">
+          {!multiple && (
+            <PropertyRow label={t('inspector.rowOrder')}>
+              <StaticField>
+                {info.index}
+                <FieldUnit>
+                  {t('inspector.orderOf', { count: info.count })}
+                  {parentLayout(info) && ` · ${parentLayout(info)}`}
+                </FieldUnit>
+              </StaticField>
+            </PropertyRow>
+          )}
+          <PropertyRow label={t('inspector.rowMinWidth')}>
+            <LengthField
+              label={t('inspector.minimumWidth')}
+              value={minWidth}
+              placeholder={minWidth === null ? t('inspector.mixed') : 'auto'}
+              onCommit={(v) => apply({ 'min-width': lengthValue(v) })}
             />
           </PropertyRow>
-          <PropertyRow label={t('inspector.rowWeight')}>
-            <span className="group flex min-w-0 flex-1 items-center gap-1.5">
-              <SelectField
-                label={t('inspector.fontWeight')}
-                value={
-                  bound('font-weight') ? info.inline['font-weight']! : textMixed('fontWeight') ? null : info.fontWeight
-                }
-                placeholder={t('inspector.mixed')}
-                options={[
-                  ...sortTokens(tokens.filter((token) => token.type === 'fontWeight')).map((token) => ({
-                    value: `var(${token.name})`,
-                    label: tokenLabel(token.name),
-                    group: t('inspector.fontGroupTokens'),
-                  })),
-                  ...[...new Set([...weights, info.fontWeight])]
-                    .sort((a, b) => Number(a) - Number(b))
-                    .map((w) => ({ value: w, label: w })),
-                ]}
-                onChange={(v) => apply({ 'font-weight': v })}
-              />
-              {menu('font-weight', ['fontWeight'], (el) => el.fontWeight, 'beside')}
-            </span>
-          </PropertyRow>
-          <PropertyRow label={t('inspector.rowColor')}>
-            <ColorField
-              value={textMixed('color') ? null : rgbToHex(info.color)}
-              commitPickerOnChange={multiple}
-              mixed={multiple && textMixed('color')}
-              placeholder={t('inspector.mixed')}
-              token={chip('color', textLiteral)}
-              library={colorLibrary('color')}
-              onCommit={(v) => apply({ color: v })}
+          <PropertyRow label={t('inspector.rowDisplay')}>
+            <SelectField
+              label={t('inspector.display')}
+              value={common(displayValue)}
+              placeholder={placeholder}
+              options={DISPLAYS}
+              onChange={(v) => apply({ display: v })}
             />
           </PropertyRow>
-          <PropertyRow label={t('inspector.rowAlign')}>
-            <Segmented
-              aria-label={t('inspector.textAlignment')}
-              className="w-full gap-1 rounded-none bg-transparent p-0"
-              value={textAlign}
-              onValueChange={(v) => apply({ 'text-align': v })}
-            >
-              {ALIGNS.map(({ value, label, Icon }) => (
-                <SegmentedItem
-                  key={value}
-                  value={value}
-                  aria-label={t(label)}
-                  title={t(label)}
-                  className="grid h-[26px] min-h-0 flex-1 place-items-center rounded-[7px] bg-sub p-0 hover:bg-paper-deep sm:flex-1"
-                >
-                  <Icon size="rail" />
-                </SegmentedItem>
-              ))}
-            </Segmented>
-          </PropertyRow>
-        </PropertySection>
-      )}
+        </div>
+      </Disclosure>
     </>
   )
 }

@@ -112,6 +112,7 @@ export const stage: Catalog['stage'] = {
   willPickUp: '{name} vai cuidar disso',
   post: 'Publicar',
   agentStopped: '{name} parou',
+  agentNotStarted: '{name} não começou',
   waitingFor: 'aguardando {name}',
   agentDidNotFinish: 'O agente não terminou.',
   retry: 'Tentar de novo',
@@ -120,6 +121,10 @@ export const stage: Catalog['stage'] = {
   replyFailed: 'Essa resposta não foi enviada — talvez a conversa já esteja resolvida. Tente de novo.',
   resolve: 'Resolver',
   posting: 'Publicando…',
+  postFailed: 'Este comentário não foi publicado. Tente de novo.',
+  replyAndResolve: 'Responder e resolver',
+  reopen: 'Reabrir',
+  reopenThread: 'Abrir esta conversa de novo',
   reply: 'Responder',
   noComments:
     'Ainda não há comentários nesta página. Use a ferramenta de comentário ou clique com o botão direito em um elemento para deixar um.',

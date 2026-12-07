@@ -34,7 +34,7 @@ import { sendWs } from '../lib/ws'
 import { throttle } from '../lib/throttle'
 import { getIdentity } from '../lib/identity'
 import { FRAME_BOOTSTRAP } from '../lib/frameRuntime'
-import { MOD_KEY } from '../lib/keys'
+import { isTypingTarget, MOD_KEY } from '../lib/keys'
 import { FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY, counterZoom } from '../lib/layoutZoom'
 import { dropEntry, recordCreate, recordUpdate, recordUpdates, trackSave, type HistoryEntry } from '../lib/history'
 import { snapFrame } from '../lib/snap'
@@ -1658,7 +1658,9 @@ export const FrameView = memo(function FrameView({
   useEffect(() => {
     if (!probe && !openThread) return
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') closePopovers()
+      if (e.key !== 'Escape') return
+      if (isTypingTarget(e.target) && !e.target.closest('[data-comment-ui]')) return
+      closePopovers()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -2575,7 +2577,7 @@ export const FrameView = memo(function FrameView({
                             placeholder={
                               anchor.selector === FRAME_COMMENT_SELECTOR ? t('stage.commentOnFrame') : undefined
                             }
-                            onSubmit={(text, mentions) => {
+                            onSubmit={(text, mentions) =>
                               /* Keep the clicked point until the element moves. If the
                              element cannot be found in saved HTML, use a frame pin. */
                               api
@@ -2589,15 +2591,17 @@ export const FrameView = memo(function FrameView({
                                   y: anchor.point?.y ?? anchor.rect.y,
                                   elementOrigin: { x: anchor.rect.x, y: anchor.rect.y },
                                 })
-                                .then(() => posthog.capture('element_comment_created'))
+                                .then(() => {
+                                  posthog.capture('element_comment_created')
+                                  if (editing) setComposing(false)
+                                  else closePopovers()
+                                })
                                 .catch((err) => {
                                   /* an @mention past the free tier raises the wall */
                                   if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
-                                  else console.error(err)
+                                  throw err
                                 })
-                              if (editing) setComposing(false)
-                              else closePopovers()
-                            }}
+                            }
                             onCancel={() => (editing ? setComposing(false) : closePopovers())}
                           />
                         )}

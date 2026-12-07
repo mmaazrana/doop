@@ -80,10 +80,62 @@ describe('POST /api/canvases/:id/comments', () => {
     expect(await bad({ pageId, x: 0, y: 0 })).toBe(400)
   })
 
-  it('meters an @mention like an element comment', async () => {
-    const res = await owner.post(`/api/canvases/${canvasId}/comments`, { pageId, x: 0, y: 0, text: '@doop add a hero' })
-    expect(res.status).toBe(403)
-    expect(await res.json()).toMatchObject({ error: 'resident_limit' })
+  it('posts an @mention past the meter as a request waiting for a model, and meters its retry', async () => {
+    const metered = await (await owner.post('/api/canvases', { name: 'Metered' })).json()
+    const res = await owner.post(`/api/canvases/${metered.id}/comments`, {
+      pageId: metered.pages[0].id,
+      x: 0,
+      y: 0,
+      text: '@doop add a hero',
+    })
+    const comment = await res.json()
+    expect(res.status, JSON.stringify(comment)).toBe(200)
+    expect(comment).toMatchObject({ text: '@doop add a hero', forAgent: true })
+    expect(comment.failedAt).toBeGreaterThan(0)
+    expect(comment.failureReason).toMatch(/connect/i)
+    const retry = await owner.post(`/api/comments/${comment.id}/retry`, {})
+    expect(retry.status).toBe(403)
+    expect(await retry.json()).toMatchObject({ error: 'resident_limit' })
+  })
+
+  it('posts an @mention reply and an element comment past the meter the same way', async () => {
+    const metered = await (await owner.post('/api/canvases', { name: 'Metered frames' })).json()
+    const frame = await (
+      await owner.post(`/api/canvases/${metered.id}/frames`, {
+        name: 'Card',
+        width: 400,
+        height: 300,
+        html: '<p>Hi</p>',
+      })
+    ).json()
+    const element = await owner.post(`/api/frames/${frame.id}/comments`, {
+      selector: 'body',
+      snippet: '',
+      text: '@doop bigger',
+      x: 10,
+      y: 10,
+    })
+    const comment = await element.json()
+    expect(element.status, JSON.stringify(comment)).toBe(200)
+    expect(comment.failureReason).toMatch(/connect/i)
+    const reply = await owner.post(`/api/comments/${comment.id}/replies`, { text: '@doop and bolder' })
+    const answer = await reply.json()
+    expect(reply.status, JSON.stringify(answer)).toBe(200)
+    expect(answer).toMatchObject({ parentId: comment.id, forAgent: true })
+    expect(answer.failureReason).toMatch(/connect/i)
+  })
+
+  it('reopens a resolved thread for anyone who may comment', async () => {
+    const other = await (await owner.post('/api/canvases', { name: 'Reopened' })).json()
+    const posted = await (
+      await owner.post(`/api/canvases/${other.id}/comments`, { pageId: other.pages[0].id, x: 5, y: 5, text: 'Again' })
+    ).json()
+    await owner.post(`/api/comments/${posted.id}/resolve`, {})
+    expect((await stranger.post(`/api/comments/${posted.id}/reopen`, {})).status).toBe(403)
+    const res = await owner.post(`/api/comments/${posted.id}/reopen`, {})
+    const reopened = await res.json()
+    expect(res.status, JSON.stringify(reopened)).toBe(200)
+    expect(reopened.resolvedAt).toBeUndefined()
   })
 
   it('needs access to the canvas', async () => {

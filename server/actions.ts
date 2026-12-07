@@ -51,7 +51,7 @@ import {
 } from '../shared/agents.ts'
 import { rosterFor, teamOfCanvas } from './customAgents.ts'
 import { canvasPages } from '../shared/pages.ts'
-import { FRAME_COMMENT_SELECTOR, isCanvasComment, type CommentAnchorInput } from '../shared/comments.ts'
+import { FRAME_COMMENT_SELECTOR, isCanvasComment, trimCommentLog, type CommentAnchorInput } from '../shared/comments.ts'
 import { isElementId } from '../shared/elementId.ts'
 import { parseRunnerPick, runnerKey, type RunnerPick } from '../shared/agentRunner.ts'
 import { hasElementId, stampElementId } from './elementIds.ts'
@@ -837,6 +837,23 @@ export function getComments(canvasId: string): ElementComment[] {
   return commentLog.get(canvasId) ?? []
 }
 
+function prependComment(canvasId: string, comment: ElementComment) {
+  const had = commentLog.has(canvasId)
+  const list = commentLog.get(canvasId) ?? []
+  list.unshift(comment)
+  const kept = new Set(trimCommentLog(list))
+  const dropped = list.filter((c) => !kept.has(c))
+  if (dropped.length) list.splice(0, list.length, ...list.filter((c) => kept.has(c)))
+  commentLog.set(canvasId, list)
+  recordUndo(() => {
+    const at = list.indexOf(comment)
+    if (at !== -1) list.splice(at, 1)
+    list.push(...dropped)
+    list.sort((a, b) => b.at - a.at)
+    if (!had && !list.length && commentLog.get(canvasId) === list) commentLog.delete(canvasId)
+  })
+}
+
 /** Look a comment up by id (it carries its canvasId) for access checks. */
 export function findComment(commentId: string): ElementComment | undefined {
   for (const list of commentLog.values()) {
@@ -1328,7 +1345,7 @@ function postComment(
     ...(mentioned ? { forAgent: true, targetAgent: mentioned.name } : {}),
     ...(parentId ? { parentId } : {}),
   }
-  prepend(commentLog, canvasId, comment)
+  prependComment(canvasId, comment)
   stored.saveComment(comment)
   broadcast(canvasId, { type: 'comment', comment })
   const excerpt = clean.length > 80 ? clean.slice(0, 77) + '…' : clean
@@ -1493,6 +1510,21 @@ export const resolveComment = atomic(function resolveComment(
   }
   return undefined
 })
+
+/** Open a resolved thread again: its root only, so agent requests in it that were done stay done. */
+export function reopenComment(commentId: string, by: string): ElementComment | undefined {
+  const found = findComment(commentId)
+  const root = found?.parentId ? findComment(found.parentId) : found
+  if (!root) return undefined
+  if (!root.resolvedAt) return root
+  edit(root)
+  delete root.resolvedAt
+  delete root.resolvedBy
+  stored.saveComment(root)
+  broadcast(root.canvasId, { type: 'comment', comment: root })
+  logActivity(root.canvasId, resolveActor({ name: by, kind: 'user' }), 'reopened a comment', root.frameId)
+  return root
+}
 
 /** Surface an agent's closing summary in the activity feed. */
 export function agentSummary(canvasId: string, actor: Actor, text: string) {

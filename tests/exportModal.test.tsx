@@ -78,3 +78,21 @@ it('holds a PDF over the frame limit on the checklist until enough frames are un
   expect(vi.mocked(downloadFramesPdf).mock.calls[0]?.[1]).toHaveLength(MAX_PDF_FRAMES)
   expect(onClose).toHaveBeenCalledOnce()
 })
+
+it('leaves hidden frames out of the default PDF, labelled, until one is checked on purpose', async () => {
+  const frames = [
+    { ...base, id: 'shown', name: 'Landing' },
+    { ...base, id: 'private', name: 'Private exploration', x: 200, hidden: true },
+  ]
+  const dialog = await open(frames)
+  const [shown, hidden] = checkboxes(dialog)
+  expect(shown?.checked).toBe(true)
+  expect(hidden?.checked).toBe(false)
+  expect(dialog.querySelector('[aria-label="Frames to export"]')?.textContent).toContain('Hidden')
+  const selectAll = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Select all')
+  await click(selectAll)
+  expect(checkboxes(dialog)[1]?.checked).toBe(false)
+  await click(checkboxes(dialog)[1])
+  const action = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent?.startsWith('Download PDF'))
+  expect(action?.textContent).toBe('Download PDF (2 pages)')
+})

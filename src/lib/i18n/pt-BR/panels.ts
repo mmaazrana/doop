@@ -259,6 +259,7 @@ export const panels: Catalog['panels'] = {
   exportClear: 'Limpar',
   exportFramesAria: 'Frames para exportar',
   exportUntitled: 'Frame sem título',
+  exportHidden: 'Oculto',
   exportPdfMax: { one: 'Um PDF comporta no máximo {count} frame.', other: 'Um PDF comporta no máximo {count} frames.' },
   exportUncheck: { one: 'Desmarque {count} frame para baixar.', other: 'Desmarque {count} frames para baixar.' },
   exportPdfHint: 'O texto continua selecionável. Um documento longo pode levar alguns segundos por página.',

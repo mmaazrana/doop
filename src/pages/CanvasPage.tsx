@@ -19,6 +19,7 @@ import {
   type SyncKeyInfo,
 } from '../lib/api'
 import { navigate } from '../App'
+import { isCanvasElement } from '../lib/drawing'
 import { DoopMark } from '../components/Logo'
 import {
   BarDivider,
@@ -353,6 +354,20 @@ export function CanvasPage({
     history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`)
   }, [])
   const [showImport, setShowImport] = useState(!!ghInstallPass || !!ghInstallError || !!importRequested)
+  /* the canvas Home made for this import goes away again if the import is called off before anything lands */
+  const [importDraft, setImportDraft] = useState(!!importRequested)
+  function closeImport() {
+    setShowImport(false)
+    setGhInstallPass(null)
+    if (!importDraft) return
+    setImportDraft(false)
+    const s = useStore.getState()
+    if (s.canvas?.id !== canvasId || s.canvas.frames.length || s.comments.length) return
+    api
+      .deleteCanvas(canvasId)
+      .then(() => navigate('/'))
+      .catch(console.error)
+  }
   const [exporting, setExporting] = useState<{ frames: Frame[]; selected: string[] } | null>(null)
   const [showMobileActions, setShowMobileActions] = useState(false)
   const [showMobileLayers, setShowMobileLayers] = useState(false)
@@ -784,9 +799,15 @@ export function CanvasPage({
      from the rail, until closed */
   const pagePanelOpen = useStore((s) => s.pagePanelOpen)
   const pageShown = !readOnly && !selectedFrame && pagePanelOpen && !deferPanel
+  /* on a desktop a selected frame shows its properties as a picked element does, until the panel is closed */
+  const propertiesClosed = useStore((s) => s.elementPanelClosed)
+  const oneSelected = useStore((s) => s.selectedIds.length === 1)
+  const frameInspector =
+    inspectorOpen ||
+    (!isMobile && oneSelected && !propertiesClosed && !!selectedFrame && !isCanvasElement(selectedFrame.html))
   /* the frame Inspector, the element panel or the Page panel, whichever has the slot */
   const propertiesShown =
-    (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || inspectorOpen)) || pageShown
+    (!readOnly && !!selectedFrame && !deferPanel && (!!panelElement || frameInspector)) || pageShown
   /* ⇧R docks the rulers on the canvas's top and left edges; the bar and the
      floating chrome step in past them (the same test Stage draws them by) */
   const rulers = useStore((s) => s.rulers)
@@ -1166,8 +1187,13 @@ export function CanvasPage({
               style={{ right: chrome.properties }}
             />
           )}
-          {!isMobile && !readOnly && selectedFrame && inspectorOpen && !panelElement && !deferPanel && (
-            <Inspector frame={selectedFrame} surface={panelSurface} style={{ right: chrome.properties }} />
+          {!isMobile && !readOnly && selectedFrame && frameInspector && !panelElement && !deferPanel && (
+            <Inspector
+              key={selectedFrame.id}
+              frame={selectedFrame}
+              surface={panelSurface}
+              style={{ right: chrome.properties }}
+            />
           )}
           {!isMobile && pageShown && <PagePanel surface={panelSurface} style={{ right: chrome.properties }} />}
           {!isMobile && showActivity && (
@@ -1204,11 +1230,12 @@ export function CanvasPage({
                 }
                 if (propertiesShown) {
                   /* the element panel and the inspector share the slot —
-                     hiding it closes whichever is showing */
-                  if (panelElement) s.closeElementPanel()
-                  s.setInspectorOpen(false)
-                } else if (elementPicked) s.openElementPanel()
-                else s.setInspectorOpen(true)
+                     hiding it closes whichever is showing, and keeps it closed */
+                  s.closeElementPanel()
+                } else {
+                  s.openElementPanel()
+                  if (!elementPicked) s.setInspectorOpen(true)
+                }
               }}
               guest={guest}
             />
@@ -1440,21 +1467,21 @@ export function CanvasPage({
           installPass={ghInstallPass}
           installError={ghInstallError}
           initialSource={importRequested && importRequested !== '1' ? importRequested : null}
-          onClose={() => {
-            setShowImport(false)
-            setGhInstallPass(null)
-          }}
+          onClose={closeImport}
           onDone={(frameIds, failedCount) => {
+            setImportDraft(false)
             setShowImport(false)
             select(frameIds[0] ?? null)
             const imported = t('canvas.itemsImported', { count: frameIds.length })
             showToast(failedCount ? t('canvas.importedWithFailures', { imported, failed: failedCount }) : imported)
           }}
           onImporting={(frameCount) => {
+            setImportDraft(false)
             setShowImport(false)
             showToast(t('canvas.framesImporting', { count: frameCount }))
           }}
           onQueued={(cardCount, runner) => {
+            setImportDraft(false)
             setShowImport(false)
             setGhInstallPass(null)
             showToast(

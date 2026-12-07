@@ -11,6 +11,7 @@ import { AGENT_ROLES, roleByAgentName } from '../../shared/agents.ts'
 import { isCommunityCategory } from '../../shared/types.ts'
 import { storedLinkAccess } from '../../shared/canvasRole.ts'
 import { MAX_COMPONENT_HISTORY } from '../../shared/components.ts'
+import { trimCommentLog } from '../../shared/comments.ts'
 import type { ComponentDef, ComponentSnapshot, LibraryComponent } from '../../shared/components.ts'
 import type { DesignToken, TokenType } from '../../shared/designTokens.ts'
 import { parseRunnerPick } from '../../shared/agentRunner.ts'
@@ -1587,12 +1588,11 @@ export async function hydrate(): Promise<Hydrated> {
   }
 
   const comments = new Map<string, ElementComment[]>()
-  const legacyCommentSelectors = new Map<string, string>()
+  const storedSelectors = new Map<string, string>()
   for (const row of commentRows) {
     const list = comments.get(row.canvasId) ?? []
-    if (list.length >= LOG_CAP) continue
     if (row.elementId == null && row.frameId != null && row.selector && row.selector !== 'body') {
-      legacyCommentSelectors.set(row.id, row.selector)
+      storedSelectors.set(row.id, row.selector)
     }
     const interrupted = row.claimedBy != null && row.resolvedAt == null && row.failedAt == null
     const failedAt = row.failedAt ?? (interrupted ? now : undefined)
@@ -1623,6 +1623,15 @@ export async function hydrate(): Promise<Hydrated> {
       ...(row.parentId != null ? { parentId: row.parentId } : {}),
     })
     comments.set(row.canvasId, list)
+  }
+  const legacyCommentSelectors = new Map<string, string>()
+  for (const [canvasId, list] of comments) {
+    const kept = trimCommentLog(list)
+    comments.set(canvasId, kept)
+    for (const c of kept) {
+      const selector = storedSelectors.get(c.id)
+      if (selector) legacyCommentSelectors.set(c.id, selector)
+    }
   }
 
   const activity = new Map<string, ActivityItem[]>()

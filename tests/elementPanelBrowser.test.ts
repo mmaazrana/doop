@@ -1077,6 +1077,16 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     return { x, y }
   }
 
+  /* Order, Min width and Display live in the panel's folded Advanced section */
+  async function openAdvanced() {
+    await page.evaluate(() => {
+      const trigger = [...document.querySelectorAll<HTMLButtonElement>('[data-slot="disclosure"] button')].find(
+        (b) => b.textContent?.trim() === 'Advanced',
+      )
+      if (trigger?.getAttribute('aria-expanded') === 'false') trigger.click()
+    })
+  }
+
   async function drag(label: string, dx: number, modifier?: 'Shift' | 'Alt') {
     const { x, y } = await startScrub(label)
     if (modifier) await page.keyboard.down(modifier)
@@ -1185,6 +1195,7 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
       ['Font size', 4, 'font-size', '18.4px', 'Alt'],
       ['Minimum width', 5, 'min-width', '2rem', 'Alt'],
     ] as const) {
+      if (label === 'Minimum width') await openAdvanced()
       await drag(label, dx, modifier)
       await frame.waitForFunction(
         (property, expected) =>
@@ -1240,6 +1251,7 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await page.click('[aria-label="Width"]')
     await page.keyboard.press('ArrowUp')
     await frame.waitForFunction(() => (document.querySelector('#scrub') as HTMLElement).style.width === '124px')
+    await openAdvanced()
     await page.click('[aria-label="Minimum width"]', { count: 3 })
     await page.keyboard.type('auto')
     await page.keyboard.press('Enter')

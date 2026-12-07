@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { canvasPages, framePageId } from '../../shared/pages'
 import { openingPageId } from './pageLink'
 import { sortByStack } from '../../shared/frameStack'
+import { trimCommentLog } from '../../shared/comments'
 import { sourceOf, type SharedComponent } from '../../shared/frameCompose'
 import type { DesignToken } from '../../shared/designTokens'
 import type { AgentRole } from '../../shared/agents'
@@ -621,7 +622,7 @@ export const useStore = create<State>((set, get) => ({
     set((s) => {
       const comments = s.comments.some((x) => x.id === c.id)
         ? s.comments.map((x) => (x.id === c.id ? c : x))
-        : [c, ...s.comments].slice(0, 100)
+        : trimCommentLog([c, ...s.comments])
       return { comments }
     }),
   upsertFeedback: (fb) =>

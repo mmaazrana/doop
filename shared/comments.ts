@@ -1,5 +1,38 @@
 import type { ElementComment } from './types.ts'
 
+export const COMMENT_LOG_CAP = 100
+
+/** A canvas's comments as kept in memory, newest first: every message of an open
+ *  thread, then whole resolved threads, newest first, while they fit in the cap. */
+export function trimCommentLog<T extends ElementComment>(log: T[], cap = COMMENT_LOG_CAP): T[] {
+  if (log.length <= cap) return log
+  const roots = new Map(log.filter((c) => !c.parentId).map((c) => [c.id, c]))
+  const threads = new Map<string, T[]>()
+  for (const c of log) {
+    const id = c.parentId ?? c.id
+    const messages = threads.get(id)
+    if (messages) messages.push(c)
+    else threads.set(id, [c])
+  }
+  const isOpen = (id: string) => {
+    const root = roots.get(id)
+    return !!root && !root.resolvedAt
+  }
+  let room = cap
+  for (const [id, messages] of threads) if (isOpen(id)) room -= messages.length
+  const kept = new Set<string>()
+  let full = false
+  for (const [id, messages] of threads) {
+    if (!isOpen(id)) {
+      full ||= messages.length > room
+      if (full) continue
+      room -= messages.length
+    }
+    kept.add(id)
+  }
+  return log.filter((c) => kept.has(c.parentId ?? c.id))
+}
+
 /** A comment pinned to a point on the canvas rather than to an element. */
 export type CanvasComment = ElementComment & { frameId?: undefined; pageId: string; x: number; y: number }
 

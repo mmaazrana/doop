@@ -7,6 +7,7 @@ import { ImportStepHeader } from './ImportSources'
 import { Button } from './ui/button'
 import { FrameThumb } from './FramePreview'
 import { Checkbox } from './ui/checkbox'
+import { Badge } from './ui/badge'
 import { AppIcon } from './ui/brand-mark'
 import { Modal, ModalActions, ModalLede, ModalTitle } from './ui/modal'
 import { SelectionBar, SelectionBarAction } from './ui/selection-bar'
@@ -16,7 +17,7 @@ import { trackExport } from '../lib/exportEvents'
 
 /**
  * The top bar's Export: the page's frames as a checklist (the canvas
- * selection pre-checked, or every frame when nothing is selected), bound
+ * selection pre-checked, or every visible frame when nothing is selected), bound
  * into one PDF, a vector page per frame. The pages follow reading order,
  * which the checklist shows and numbers; the outcome lands in the canvas
  * toast. A frame's own PNG and JPG live in its context menu.
@@ -32,8 +33,9 @@ export function ExportModal({
   initialSelection: string[]
   onClose: () => void
 }) {
+  const visible = frames.filter((frame) => !frame.hidden).map((frame) => frame.id)
   const [selected, setSelected] = useState<Set<string>>(
-    () => new Set(initialSelection.length ? initialSelection : frames.map((frame) => frame.id)),
+    () => new Set(initialSelection.length ? initialSelection : visible),
   )
   /* the PDF takes the checked frames in the listed order (re-sorting only
      the checked ones could regroup the rows) */
@@ -88,7 +90,7 @@ export function ExportModal({
         total={frames.length}
         actions={
           <>
-            <SelectionBarAction onClick={() => setSelected(new Set(frames.map((frame) => frame.id)))}>
+            <SelectionBarAction onClick={() => setSelected(new Set(visible))}>
               {t('panels.exportSelectAll')}
             </SelectionBarAction>
             <SelectionBarAction onClick={() => setSelected(new Set())}>{t('panels.exportClear')}</SelectionBarAction>
@@ -108,8 +110,11 @@ export function ExportModal({
             <Checkbox checked={selected.has(frame.id)} onChange={() => toggle(frame.id)} />
             <FrameThumb frameId={frame.id} />
             <span className="min-w-0">
-              <span className="block truncate text-copy font-medium text-ink">
-                {frame.name || t('panels.exportUntitled')}
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="truncate text-copy font-medium text-ink">
+                  {frame.name || t('panels.exportUntitled')}
+                </span>
+                {frame.hidden && <Badge tone="outline">{t('panels.exportHidden')}</Badge>}
               </span>
               <span className="block font-mono text-caption text-ink-faint">
                 {Math.round(frame.width)} × {Math.round(frame.height)}

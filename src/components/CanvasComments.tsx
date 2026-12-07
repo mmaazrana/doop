@@ -114,12 +114,17 @@ export function CanvasComments({
   }, [anyOpen, close])
 
   function post(text: string, mentions: string[]) {
-    if (!canvasId || !pageId || !composeAt) return
-    api
+    if (!canvasId || !pageId || !composeAt) return Promise.resolve()
+    return api
       .addCanvasComment(canvasId, { pageId, x: composeAt.x, y: composeAt.y, text, mentions })
-      .then(() => posthog.capture('canvas_comment_created'))
-      .catch(reportLimit)
-    onComposeDone()
+      .then(() => {
+        posthog.capture('canvas_comment_created')
+        onComposeDone()
+      })
+      .catch((err) => {
+        if (isResidentLimit(err)) useStore.getState().setLimitWall(true)
+        throw err
+      })
   }
 
   return (

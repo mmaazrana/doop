@@ -6,6 +6,7 @@ import { DEFAULT_ROLE_NAME } from '../../shared/agents'
 import { useRoster } from '../hooks/use-roster'
 import { cn } from '@/lib/utils'
 import { canCommentOpenCanvas, canEditOpenCanvas, useStore } from '../lib/store'
+import { DoopMark } from './Logo'
 import { clientToWorld, dropComment, DRAG_THRESHOLD_PX } from '../lib/commentMove'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
@@ -16,6 +17,7 @@ import { MentionText, useAgentMention, useMentionPicker } from './MentionPicker'
 import { copyCommentLink } from '../lib/commentLink'
 import { RoleMark } from './RoleMark'
 import { useSkillMenu } from './SkillMenu'
+import { liftIntoView } from '../lib/composerPlacement'
 import { useT, type Translate } from '../lib/i18n'
 import { CommentThreadLayer } from './FrameLabelLayer'
 
@@ -243,24 +245,70 @@ export function CommentPin({
   )
 }
 
+/** Lift a popover back inside the visual viewport, which a phone keyboard shrinks. */
+function useStayInView(ref: React.RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const view = window.visualViewport
+    const fit = () => {
+      box.style.translate = ''
+      const rect = box.getBoundingClientRect()
+      const top = view?.offsetTop ?? 0
+      const viewBottom = top + (view?.height ?? window.innerHeight)
+      const chrome = [...document.querySelectorAll('[data-bottom-chrome]')]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width && r.left < rect.right && r.right > rect.left && r.top > (top + viewBottom) / 2)
+        .map((r) => r.top)
+      const bottom = Math.min(viewBottom, ...chrome)
+      const lift = liftIntoView(rect, { top, bottom })
+      const scale = box.offsetHeight ? rect.height / box.offsetHeight : 1
+      if (lift) box.style.translate = `0 ${lift / scale}px`
+    }
+    fit()
+    const resized = new ResizeObserver(fit)
+    resized.observe(box)
+    view?.addEventListener('resize', fit)
+    view?.addEventListener('scroll', fit)
+    window.addEventListener('resize', fit)
+    return () => {
+      resized.disconnect()
+      view?.removeEventListener('resize', fit)
+      view?.removeEventListener('scroll', fit)
+      window.removeEventListener('resize', fit)
+    }
+  }, [ref])
+}
+
 export function CommentComposer({
   onSubmit,
   onCancel,
   initialText = '',
   placeholder,
 }: {
-  /** `mentions`: the people picked from the @ list (server/canvasPeople.ts) */
-  onSubmit: (text: string, mentions: string[]) => void
+  /** `mentions`: the people picked from the @ list (server/canvasPeople.ts); rejects when the comment did not land */
+  onSubmit: (text: string, mentions: string[]) => Promise<unknown>
   onCancel: () => void
   initialText?: string
   placeholder?: string
 }) {
   const t = useT()
   const [text, setText] = useState(initialText)
+  const [sending, setSending] = useState(false)
+  const [failed, setFailed] = useState(false)
   const taRef = useRef<HTMLTextAreaElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
   useEffect(() => taRef.current?.focus(), [])
+  useStayInView(boxRef)
   const mentions = useMentionPicker({ value: text, onChange: setText, fieldRef: taRef })
-  const send = () => text.trim() && onSubmit(text, mentions.picked(text))
+  const send = () => {
+    if (!text.trim() || sending) return
+    setSending(true)
+    setFailed(false)
+    onSubmit(text, mentions.picked(text))
+      .catch(() => setFailed(true))
+      .finally(() => setSending(false))
+  }
   const canvasId = useStore((s) => s.canvas?.id)
   const skillMenu = useSkillMenu({ from: canvasId ? { canvasId } : undefined, text, setText, inputRef: taRef })
   /* @mention a resident agent to route the comment to it; without one the
@@ -269,7 +317,10 @@ export function CommentComposer({
   const canAskAgents = useStore(canEditOpenCanvas)
   const mentioned = useAgentMention(text, mentions.picked(text))
   return (
-    <div className="w-[240px] rounded-[10px] border border-line bg-surface p-2 shadow-pop animate-[chip-in_0.18s_ease]">
+    <div
+      ref={boxRef}
+      className="w-[240px] rounded-[10px] border border-line bg-surface p-2 shadow-pop animate-[chip-in_0.18s_ease]"
+    >
       <div className="relative">
         {skillMenu.menu}
         <Textarea
@@ -315,6 +366,7 @@ export function CommentComposer({
           ))}
         </div>
       )}
+      {failed && <div className="mb-1.5 text-[11px] leading-[1.4] text-accent-ink">{t('stage.postFailed')}</div>}
       <div className="flex items-center justify-end gap-2">
         {mentioned && (
           <span className="mr-auto inline-flex items-center gap-1 text-[11px] font-semibold text-brand">
@@ -322,8 +374,14 @@ export function CommentComposer({
             {t('stage.willPickUp', { name: mentioned.name })}
           </span>
         )}
-        <Button variant="solid" size="pill" className="px-3.5 py-[5px] text-xs" disabled={!text.trim()} onClick={send}>
-          {t('stage.post')}
+        <Button
+          variant="solid"
+          size="pill"
+          className="px-3.5 py-[5px] text-xs"
+          disabled={!text.trim() || sending}
+          onClick={send}
+        >
+          {sending ? t('stage.posting') : t('stage.post')}
         </Button>
       </div>
     </div>
@@ -333,7 +391,7 @@ export function CommentComposer({
 /** Where an @agent request in the thread stands, or null for a human note. */
 function agentStatus(c: ElementComment, t: Translate): ReactNode {
   const target = c.targetAgent ?? DEFAULT_ROLE_NAME
-  if (c.failedAt) return t('stage.agentStopped', { name: target })
+  if (c.failedAt) return t(c.claimedBy ? 'stage.agentStopped' : 'stage.agentNotStarted', { name: target })
   if (c.resolvedAt)
     return c.forAgent ? (
       <>
@@ -383,14 +441,17 @@ export function CommentThread({
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
   }, [thread.length])
-  const send = (mentions: string[]) => {
+  const send = (mentions: string[], thenResolve = false) => {
     if (!reply.trim() || sending) return
     const submitted = reply
     setSending(true)
     setFailed(false)
     onReply(submitted, mentions)
-      /* only clear what was sent — text typed meanwhile is a new draft */
-      .then(() => setReply((current) => (current === submitted ? '' : current)))
+      .then(() => {
+        /* only clear what was sent — text typed meanwhile is a new draft */
+        setReply((current) => (current === submitted ? '' : current))
+        if (thenResolve) onResolve()
+      })
       .catch(() => setFailed(true))
       .finally(() => setSending(false))
   }
@@ -411,9 +472,11 @@ export function CommentThread({
           return (
             <div key={c.id} className={cn(i > 0 && 'mt-2 border-t border-line-soft pt-2')}>
               <div className="flex items-center justify-between gap-2 text-[12px]">
-                <b style={{ color: colorFor(c.from) }}>{c.from}</b>
-                <span className="flex min-w-0 items-center gap-1">
-                  {status && (
+                <b className="min-w-0 truncate" style={{ color: colorFor(c.from) }}>
+                  {c.from}
+                </b>
+                <span className="flex flex-none items-center gap-1">
+                  {status && !c.failedAt && (
                     <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-brand">
                       {status}
                     </span>
@@ -435,18 +498,33 @@ export function CommentThread({
                 <MentionText text={c.text} />
               </div>
               {c.failedAt ? (
-                <div className="mt-1 flex items-center gap-2 text-[11px] leading-[1.4] text-accent-ink">
-                  <span>{c.failureReason ?? t('stage.agentDidNotFinish')}</span>
+                <div className="mt-2 rounded-[8px] bg-accent-ink/10 px-2.5 py-2">
+                  <div className="text-[12px] font-medium text-accent-ink">{status}</div>
+                  <p className="mt-0.5 text-[11.5px] leading-[1.45] text-ink-soft">
+                    {c.failureReason ?? t('stage.agentDidNotFinish')}
+                  </p>
                   {canEdit && (
-                    <Button
-                      variant="danger-solid"
-                      size="pill"
-                      className="shrink-0 px-[9px] py-[3px] text-[11px]"
-                      onClick={() => onRetry(c.id)}
-                    >
-                      <SyncIcon size={12} />
-                      {t('stage.retry')}
-                    </Button>
+                    <div className="mt-2 flex items-center gap-1.5">
+                      {!c.claimedBy && (
+                        <Button
+                          variant="solid"
+                          size="pill"
+                          className="gap-1 px-2.5 py-[4px] text-[11.5px]"
+                          onClick={() => useStore.getState().setLimitWall(true)}
+                        >
+                          <DoopMark size={11} className="block" />
+                          {t('canvas.connectAi')}
+                        </Button>
+                      )}
+                      <Button
+                        variant="bare"
+                        className="h-[26px] gap-1 rounded-[7px] px-2 text-[11.5px] font-normal"
+                        onClick={() => onRetry(c.id)}
+                      >
+                        <SyncIcon size={12} />
+                        {t('stage.retry')}
+                      </Button>
+                    </div>
                   )}
                 </div>
               ) : null}
@@ -462,7 +540,7 @@ export function CommentThread({
           sending={sending}
           onChange={setReply}
           onSend={send}
-          onResolve={onResolve}
+          onResolve={(mentions) => (reply.trim() ? send(mentions, true) : onResolve())}
         />
       )}
     </div>
@@ -485,7 +563,7 @@ function ThreadReply({
   sending: boolean
   onChange: (text: string) => void
   onSend: (mentions: string[]) => void
-  onResolve: () => void
+  onResolve: (mentions: string[]) => void
 }) {
   const t = useT()
   const fieldRef = useRef<HTMLTextAreaElement>(null)
@@ -532,10 +610,11 @@ function ThreadReply({
           variant="ghost"
           size="pill"
           className="px-2.5 text-ink-soft hover:border-ink-soft hover:bg-transparent hover:text-ink"
-          onClick={onResolve}
+          disabled={sending}
+          onClick={() => onResolve(mentions.picked(reply))}
         >
           <CheckIcon size={12} />
-          {t('stage.resolve')}
+          {reply.trim() ? t('stage.replyAndResolve') : t('stage.resolve')}
         </Button>
         {mentioned && (
           <span

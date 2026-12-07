@@ -1413,6 +1413,13 @@ const ROLE_DENIED: Record<CanvasRole, string> = {
 /* An @mention hands the resident agent a command that changes frames, so a
    comment-only visitor may comment but not mention an agent: otherwise the
    agent would make the edits the link withholds. Answers the 403 itself. */
+/** Why an @agent comment past the meter was posted but not queued; its retry is metered. */
+function waitingForModel(gate: { limit: number }): string {
+  return gate.limit > 0
+    ? `You've used your ${gate.limit} free Doop Agent runs. Connect a model in Settings → Doop Agent, then retry.`
+    : 'The Doop Agent needs a connected model. Connect one in Settings → Doop Agent, then retry.'
+}
+
 function refuseAgentMention(req: express.Request, res: express.Response, canvasId: string, text: string): boolean {
   const canvas = store.getCanvas(canvasId)
   if (!mentionedRole(text, rosterFor(canvas)) || (canvas && canEditCanvas(req.user!.id, canvas))) return false
@@ -3547,9 +3554,6 @@ app.post(
     let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
     if (mentionedRole(mentions.roleText, actions.canvasRoster(frame.canvasId))) {
       gate = await allowance.consumeResidentTask(req.user!.id)
-      if (!gate.ok) {
-        return res.status(403).json({ error: 'resident_limit', used: gate.used, limit: gate.limit })
-      }
     }
     /* the element's stamp can be refused: a comment that is not posted gives the task back */
     const userId = req.user!.id
@@ -3566,7 +3570,7 @@ app.post(
       userId,
     )
     if (!comment) return res.status(404).json({ error: 'frame not found or empty text' })
-    res.json(comment)
+    res.json(gate && !gate.ok ? (actions.failComment(comment.id, waitingForModel(gate)) ?? comment) : comment)
   }),
 )
 
@@ -3613,9 +3617,6 @@ app.post('/api/canvases/:id/comments', async (req, res) => {
   let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
   if (mentionedRole(mentions.roleText, actions.canvasRoster(canvas.id))) {
     gate = await allowance.consumeResidentTask(req.user!.id)
-    if (!gate.ok) {
-      return res.status(403).json({ error: 'resident_limit', used: gate.used, limit: gate.limit })
-    }
   }
   const comment = actions.addCanvasComment(
     canvas.id,
@@ -3633,7 +3634,7 @@ app.post('/api/canvases/:id/comments', async (req, res) => {
     }
     return res.status(409).json({ error: 'page removed meanwhile' })
   }
-  res.json(comment)
+  res.json(gate && !gate.ok ? (actions.failComment(comment.id, waitingForModel(gate)) ?? comment) : comment)
 })
 
 app.post('/api/comments/:id/replies', async (req, res) => {
@@ -3654,9 +3655,6 @@ app.post('/api/comments/:id/replies', async (req, res) => {
   let gate: Awaited<ReturnType<typeof allowance.consumeResidentTask>> | undefined
   if (mentionedRole(mentions.roleText, actions.canvasRoster(found.canvasId))) {
     gate = await allowance.consumeResidentTask(req.user!.id)
-    if (!gate.ok) {
-      return res.status(403).json({ error: 'resident_limit', used: gate.used, limit: gate.limit })
-    }
   }
   const reply = actions.replyToComment(req.params.id, text, req.user!.name, req.user!.id, 'user', mentions)
   if (!reply) {
@@ -3669,7 +3667,7 @@ app.post('/api/comments/:id/replies', async (req, res) => {
     }
     return res.status(409).json({ error: 'thread resolved meanwhile' })
   }
-  res.json(reply)
+  res.json(gate && !gate.ok ? (actions.failComment(reply.id, waitingForModel(gate)) ?? reply) : reply)
 })
 
 app.post('/api/comments/:id/resolve', (req, res) => {
@@ -3677,6 +3675,13 @@ app.post('/api/comments/:id/resolve', (req, res) => {
   if (!found) return res.status(404).json({ error: 'comment not found' })
   if (!requireCanvas(req, res, found.canvasId, 'comment')) return
   res.json(actions.resolveComment(req.params.id, req.user!.name))
+})
+
+app.post('/api/comments/:id/reopen', (req, res) => {
+  const found = actions.findComment(req.params.id)
+  if (!found) return res.status(404).json({ error: 'comment not found' })
+  if (!requireCanvas(req, res, found.canvasId, 'comment')) return
+  res.json(actions.reopenComment(req.params.id, req.user!.name))
 })
 
 /* drag a thread's pin somewhere else: onto an element, a frame as a whole

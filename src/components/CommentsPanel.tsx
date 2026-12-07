@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import { PanelBody } from './ui/panel'
-import { CheckIcon, LinkIcon } from './ui/icons'
+import { CheckIcon, HistoryIcon, LinkIcon } from './ui/icons'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from './ui/context-menu'
 import { MentionText, useMentionPicker } from './MentionPicker'
 import { copyCommentLink } from '../lib/commentLink'
@@ -129,7 +129,7 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
     if (!resolved) s.requestOpenThread(root.id)
   }
 
-  async function reply() {
+  async function reply(thenResolve = false) {
     const text = draft.trim()
     if (!text || sending) return
     setSending(true)
@@ -138,6 +138,7 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
       await api.replyComment(root.id, text, mentions.picked(text))
       posthog.capture('element_comment_replied')
       setDraft((current) => (current === draft ? '' : current))
+      if (thenResolve) resolve()
     } catch (err) {
       setFailed(true)
       reportLimit(err)
@@ -151,6 +152,13 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
       .resolveComment(root.id)
       .then(() => posthog.capture('element_comment_resolved'))
       .catch(reportLimit)
+  }
+
+  function reopen() {
+    api
+      .reopenComment(root.id)
+      .then(() => posthog.capture('element_comment_reopened'))
+      .catch(console.error)
   }
 
   return (
@@ -188,24 +196,9 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
             <span className={cn('col-span-2 min-w-0 break-words pl-[22px] text-ink-soft', !resolved && 'line-clamp-3')}>
               <MentionText text={root.text} />
             </span>
-            {(frame || resolved) && (
-              <span className="col-span-2 flex min-w-0 items-center gap-[7px] pl-[22px] text-[11px] text-ink-faint">
-                {resolved && (
-                  <span className="grid size-3 flex-none place-items-center rounded-full bg-ink text-paper">
-                    <CheckIcon className="size-[8px]" strokeWidth={2.4} />
-                  </span>
-                )}
-                {frame && (
-                  <span className="min-w-0 truncate" title={frame.name}>
-                    {frame.name}
-                  </span>
-                )}
-                {resolved && root.resolvedBy && (
-                  <span className="min-w-0 truncate">
-                    {frame ? '· ' : ''}
-                    {t('stage.resolvedBy', { name: root.resolvedBy })}
-                  </span>
-                )}
+            {frame && (
+              <span className="col-span-2 min-w-0 truncate pl-[22px] text-[11px] text-ink-faint" title={frame.name}>
+                {frame.name}
               </span>
             )}
           </div>
@@ -217,6 +210,27 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
+      {resolved && (
+        <div className="flex min-h-7 items-center gap-1.5 pr-1.5 pl-[28px] text-[11px] text-ink-faint">
+          <span className="grid size-3 flex-none place-items-center rounded-full bg-ink text-paper">
+            <CheckIcon className="size-[8px]" strokeWidth={2.4} />
+          </span>
+          <span className="min-w-0 flex-1 truncate">
+            {root.resolvedBy ? t('stage.resolvedBy', { name: root.resolvedBy }) : t('stage.filterResolved')}
+          </span>
+          {canComment && (
+            <Button
+              variant="bare"
+              className="h-7 flex-none gap-1 rounded-[7px] px-2 text-[12px] font-normal"
+              title={t('stage.reopenThread')}
+              onClick={reopen}
+            >
+              <HistoryIcon className="size-3.5" />
+              {t('stage.reopen')}
+            </Button>
+          )}
+        </div>
+      )}
       {resolved && thread.replies.length > 0 && (
         <Disclosure
           label={t('stage.replies', { count: thread.replies.length })}
@@ -238,7 +252,7 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
         </Disclosure>
       )}
       {!resolved && canComment && (
-        <div className="flex items-center gap-1.5 py-1 pr-1.5 pl-[28px]">
+        <div className="flex flex-wrap items-center gap-1.5 py-1 pr-1.5 pl-[28px]">
           <div className="relative min-w-0 flex-1">
             <Input
               ref={fieldRef}
@@ -261,15 +275,38 @@ function ThreadRow({ thread }: { thread: CommentThreadGroup }) {
             />
             {mentions.list}
           </div>
-          <Button
-            variant="bare"
-            className="h-7 flex-none gap-1 rounded-[7px] px-2 text-[12px] font-normal"
-            title={t('stage.markResolved')}
-            onClick={resolve}
-          >
-            <CheckIcon className="size-3.5" />
-            {t('stage.resolve')}
-          </Button>
+          {draft.trim() ? (
+            <div className="flex w-full justify-end gap-1.5">
+              <Button
+                variant="bare"
+                className="h-7 gap-1 rounded-[7px] px-2 text-[12px] font-normal"
+                disabled={sending}
+                onClick={() => void reply(true)}
+              >
+                <CheckIcon className="size-3.5" />
+                {t('stage.replyAndResolve')}
+              </Button>
+              <Button
+                variant="solid"
+                size="pill"
+                className="px-3 py-[4px] text-xs"
+                disabled={sending}
+                onClick={() => void reply()}
+              >
+                {sending ? t('stage.posting') : t('stage.reply')}
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="bare"
+              className="h-7 flex-none gap-1 rounded-[7px] px-2 text-[12px] font-normal"
+              title={t('stage.markResolved')}
+              onClick={resolve}
+            >
+              <CheckIcon className="size-3.5" />
+              {t('stage.resolve')}
+            </Button>
+          )}
         </div>
       )}
       {failed && <div className="pl-[28px] text-[11px] leading-[1.4] text-accent-ink">{t('stage.replyFailed')}</div>}

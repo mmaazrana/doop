@@ -258,6 +258,7 @@ export const panels = {
   exportClear: 'Clear',
   exportFramesAria: 'Frames to export',
   exportUntitled: 'Untitled frame',
+  exportHidden: 'Hidden',
   exportPdfMax: { one: 'A PDF holds at most {count} frame.', other: 'A PDF holds at most {count} frames.' },
   exportUncheck: { one: 'Uncheck {count} frame to download.', other: 'Uncheck {count} frames to download.' },
   exportPdfHint: 'Text stays selectable. A long document can take a few seconds per page.',

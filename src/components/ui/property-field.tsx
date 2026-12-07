@@ -4,10 +4,12 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type RefObject,
 } from 'react'
+import { flushSync } from 'react-dom'
 
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
@@ -40,6 +42,16 @@ const scrubIconCls = 'self-stretch -ml-2 w-[22px] pl-2 cursor-ew-resize touch-no
  *  after the new value instead of replacing it. The returned `onSelect`
  *  tracks the selection; `onChange` forgets it, so a typed key is never
  *  selected and typed over by the next. */
+/** Esc drops what was typed and leaves the field; the canvas's own Esc (deselect) never sees it. */
+function leaveOnEscape(e: KeyboardEvent<HTMLInputElement>, reset: () => void): boolean {
+  if (e.key !== 'Escape') return false
+  e.preventDefault()
+  e.stopPropagation()
+  flushSync(reset)
+  e.currentTarget.blur()
+  return true
+}
+
 function useWholeSelection(input: RefObject<HTMLInputElement | null>, text: string) {
   const whole = useRef(false)
   useLayoutEffect(() => {
@@ -313,6 +325,13 @@ export function NumberField({
             }}
             onBlur={commit}
             onKeyDown={(e) => {
+              if (
+                leaveOnEscape(e, () => {
+                  setTyped(false)
+                  setDraft(shown)
+                })
+              )
+                return
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
               if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                 e.preventDefault()
@@ -410,6 +429,13 @@ export function TextField({
         }}
         onBlur={commit}
         onKeyDown={(e) => {
+          if (
+            leaveOnEscape(e, () => {
+              setTyped(false)
+              setDraft(value)
+            })
+          )
+            return
           if (mixed && !draft && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
           if (e.key === 'Enter') e.currentTarget.blur()
         }}
@@ -679,6 +705,13 @@ export function ColorField({
               }}
               onBlur={commit}
               onKeyDown={(e) => {
+                if (
+                  leaveOnEscape(e, () => {
+                    setTyped(false)
+                    setDraft(shown)
+                  })
+                )
+                  return
                 if (mixed && !draft && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
                 if (e.key === 'Enter') e.currentTarget.blur()
               }}

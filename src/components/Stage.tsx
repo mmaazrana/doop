@@ -1327,6 +1327,7 @@ export function Stage({
             8px off the bottom on phones and tablets: the zoom pill, the
             working-now line and the access banner stack from its 44px top */}
         <div
+          data-bottom-chrome
           className={cn(
             'editor-controls absolute bottom-[calc(8px+env(safe-area-inset-bottom))] left-1/2 z-[35] -translate-x-1/2',
             'md:top-[calc(var(--chrome-top,0px)+10px)] md:bottom-auto md:left-[var(--rail-left,14px)] md:translate-x-0 md:transition-[left] md:duration-150',
