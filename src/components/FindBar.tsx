@@ -129,7 +129,7 @@ export function FindBar({
     <div
       role="search"
       aria-label={t('actions.findLabel')}
-      className="absolute z-40 flex w-[min(360px,calc(100vw-24px))] flex-col gap-1.5 rounded-panel bg-surface p-2 shadow-float"
+      className="editor-controls absolute z-40 flex w-[min(360px,calc(100vw-24px))] flex-col gap-1.5 rounded-panel bg-surface p-2 shadow-float"
       style={{ top: 'calc(var(--chrome-top, 0px) + 10px)', right: 'calc(var(--chrome-right, 0px) + 10px)' }}
     >
       <div className="flex items-center gap-1">

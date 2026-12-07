@@ -81,6 +81,8 @@ export const settings: Catalog['settings'] = {
   languagePicked: 'Escolhido neste navegador.',
   languageServerDefault: 'Padrão do servidor — escolha um para mantê-lo neste navegador.',
 
+  editorScale: 'Escala da interface',
+  editorScaleNote: 'Tamanho dos painéis e barras de ferramentas do canvas no computador.',
   panelsTitle: 'Painéis do canvas',
   panelsDescription:
     'Como o editor do canvas organiza Camadas, o inspetor e Agentes neste navegador. Painéis flutuantes ficam sobre o canvas; painéis fixos encostam nas bordas da janela, com o canvas entre eles.',

@@ -82,7 +82,7 @@ export function PropertySection({
   return (
     <section className="border-b border-line-soft px-3 pt-[7px] pb-2.5 last:border-b-0">
       <div className="mb-[5px] flex min-h-5 items-center justify-between">
-        <h3 className="text-[12px] font-normal text-ink-soft">{title}</h3>
+        <h3 className="text-label font-normal text-ink">{title}</h3>
         {action}
       </div>
       {children}
@@ -494,7 +494,11 @@ export function SelectField<T extends string>({
           ),
         )}
       </select>
-      <ChevronDownIcon width={10} height={10} className="pointer-events-none absolute right-[7px] text-ink-faint" />
+      <ChevronDownIcon
+        width={10}
+        height={10}
+        className="pointer-events-none absolute right-[7px] text-ink-faint light:size-3.5 light:stroke-2 light:text-ink-soft"
+      />
     </span>
   )
 }

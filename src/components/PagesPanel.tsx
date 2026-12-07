@@ -8,6 +8,7 @@ import { copyPageLink } from '../lib/pageUrl'
 import { ApiError } from '../lib/api'
 import { Button } from './ui/button'
 import { PageIcon, PlusIcon } from './ui/icons'
+import { controlScale } from '@/lib/editorScale'
 import { cn } from '../lib/utils'
 import {
   clampPagesPx,
@@ -220,7 +221,7 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
               data-page-id={page.id}
               className={cn(
                 'group relative flex h-[27px] items-center gap-1 rounded-[7px] pr-2.5 text-[12px] text-ink-soft hover:bg-sub',
-                page.id === activePageId && 'bg-paper-deep text-ink hover:bg-paper-deep',
+                page.id === activePageId && 'bg-selection text-selection-ink hover:bg-selection',
                 drag?.id === page.id && 'opacity-40',
               )}
             >
@@ -372,7 +373,7 @@ export function PagesPanel({ canvasId }: { canvasId: string }) {
 function PagesSplitHandle({ minPx, onChange }: { minPx: number; onChange: (pct: number) => void }) {
   const t = useT()
   const handle = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ y: number; pagesPx: number; railPx: number } | null>(null)
+  const drag = useRef<{ y: number; pagesPx: number; railPx: number; scale: number } | null>(null)
   const [sizes, setSizes] = useState({ pagesPx: 0, railPx: 0 })
   useEffect(() => {
     const el = handle.current
@@ -402,14 +403,14 @@ function PagesSplitHandle({ minPx, onChange }: { minPx: number; onChange: (pct: 
         if (e.button !== 0) return
         e.preventDefault()
         e.stopPropagation()
-        drag.current = { y: e.clientY, ...measurePages(e.currentTarget) }
+        drag.current = { y: e.clientY, scale: controlScale(e.currentTarget), ...measurePages(e.currentTarget) }
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
       onPointerMove={(e) => {
         const start = drag.current
         if (!start) return
         e.stopPropagation()
-        const px = clampPagesPx(start.pagesPx + e.clientY - start.y, start.railPx, minPx)
+        const px = clampPagesPx(start.pagesPx + (e.clientY - start.y) / start.scale, start.railPx, minPx)
         onChange(pagesPctOf(px, start.railPx))
       }}
       onLostPointerCapture={() => {
@@ -431,5 +432,6 @@ function PagesSplitHandle({ minPx, onChange }: { minPx: number; onChange: (pct: 
 function measurePages(handle: HTMLElement) {
   const pages = handle.closest<HTMLElement>('[data-slot="pages-panel"]')!
   const rail = handle.closest<HTMLElement>('[data-slot="panel"]')!
-  return { pagesPx: pages.getBoundingClientRect().height, railPx: rail.getBoundingClientRect().height }
+  const scale = controlScale(handle)
+  return { pagesPx: pages.getBoundingClientRect().height / scale, railPx: rail.getBoundingClientRect().height / scale }
 }

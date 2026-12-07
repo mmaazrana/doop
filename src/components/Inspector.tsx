@@ -401,9 +401,7 @@ export function Inspector({
             so nobody has to find a toggle to see or change the code */}
         <section className="flex min-h-0 flex-col">
           <div className="border-b border-line-soft px-3 py-2">
-            <h3 className="mb-1.5 flex h-5 items-center text-[12px] font-normal text-ink-soft">
-              {t('inspector.code')}
-            </h3>
+            <h3 className="mb-1.5 flex h-5 items-center text-label font-normal text-ink">{t('inspector.code')}</h3>
             <div className="grid grid-cols-2 gap-1.5">
               <Button
                 variant="bare"
@@ -565,11 +563,11 @@ function FrameFillSection({ frame }: { frame: Frame }) {
   )
 }
 
-/** One titled block of the rail: a 12px grey heading over its controls. */
+/** One titled block of the rail: a section heading over its controls. */
 function InspectorGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-b border-line-soft px-3 py-2">
-      <h3 className="mb-1.5 flex h-5 items-center text-[12px] font-normal text-ink-soft">{title}</h3>
+      <h3 className="mb-1.5 flex h-5 items-center text-label font-normal text-ink">{title}</h3>
       {children}
     </section>
   )

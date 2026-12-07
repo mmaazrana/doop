@@ -21,6 +21,8 @@ describe.skipIf(!findBrowserPath())('the Pages and Layers split', () => {
   beforeEach(async () => {
     page = await pages.open()
     await page.setViewport({ width: 1280, height: 800 })
+    // The exact pixel measurements below exercise the original 100% layout.
+    await page.evaluateOnNewDocument(() => localStorage.setItem('doop:editor-scale', '100'))
     await openCanvasPage(page, FRAMES, '', { pages: PAGES })
   })
 
@@ -116,6 +118,22 @@ describe.skipIf(!findBrowserPath())('the Pages and Layers split', () => {
     const after = await sizes()
     expect(before.pages - after.pages).toBeCloseTo(120, 0)
     expect(after.tree - before.tree).toBeCloseTo(120, 0)
+  })
+
+  it('tracks the pointer at 125% and moves one layout step with the keyboard', async () => {
+    await page.evaluate(() => {
+      localStorage.setItem('doop:editor-scale', '125')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'doop:editor-scale' }))
+    })
+    await focusSplit()
+    await page.keyboard.press('End')
+    const start = await sizes()
+    await dragSplit(-100)
+    const dragged = await sizes()
+    expect(start.pages - dragged.pages).toBeCloseTo(100, 0)
+    await focusSplit()
+    await page.keyboard.press('ArrowUp')
+    expect(dragged.pages - (await sizes()).pages).toBeCloseTo(12.5, 0)
   })
 
   it('stops the split where the Layers tree keeps its minimum room', async () => {

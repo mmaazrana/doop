@@ -1322,7 +1322,7 @@ export function Stage({
           <div
             role="status"
             data-page-loading
-            className="pointer-events-none absolute top-[calc(var(--chrome-top,0px)+16px)] left-1/2 z-[35] -translate-x-1/2 rounded-pill bg-surface px-3 py-1.5 text-label text-ink-soft shadow-pop"
+            className="editor-controls pointer-events-none absolute top-[calc(var(--chrome-top,0px)+16px)] left-1/2 z-[35] -translate-x-1/2 rounded-pill bg-surface px-3 py-1.5 text-label text-ink-soft shadow-pop"
           >
             {t('stage.pageLoading')}
           </div>
@@ -1333,7 +1333,7 @@ export function Stage({
             working-now line and the access banner stack from its 44px top */}
         <div
           className={cn(
-            'absolute bottom-[calc(8px+env(safe-area-inset-bottom))] left-1/2 z-[35] -translate-x-1/2',
+            'editor-controls absolute bottom-[calc(8px+env(safe-area-inset-bottom))] left-1/2 z-[35] -translate-x-1/2',
             'md:top-[calc(var(--chrome-top,0px)+10px)] md:bottom-auto md:left-[var(--rail-left,14px)] md:translate-x-0 md:transition-[left] md:duration-150',
             docked && 'md:top-[var(--chrome-top,0px)] md:bottom-0',
             (uiHidden || hideTools) && 'hidden',
@@ -1379,7 +1379,7 @@ export function Stage({
           >
             {/* one fill slides between tools; the buttons themselves stay
                 transparent so the pill is the only thing that moves */}
-            <ToolbarHighlight activeKey={tool} />
+            <ToolbarHighlight activeKey={tool} className="light:bg-brand" />
             {TOOLS.filter((entry) => entry.id !== 'comment' && entry.id !== 'zoom' && toolAllowed(entry.id, role)).map(
               (entry) => (
                 <Tooltip
@@ -1390,7 +1390,7 @@ export function Stage({
                   <ToolbarButton
                     aria-label={t(entry.label)}
                     aria-pressed={tool === entry.id}
-                    className="relative z-[1] hover:bg-transparent aria-pressed:text-ink"
+                    className="relative z-[1] hover:bg-transparent aria-pressed:text-white dark:aria-pressed:text-ink"
                     onClick={() => setTool(entry.id)}
                   >
                     {TOOL_ICONS[entry.id]}
@@ -1483,7 +1483,7 @@ function ModeSwitch({ canComment }: { canComment: boolean }) {
             aria-checked={mode === m.id}
             tabIndex={mode === m.id ? 0 : -1}
             className={cn(
-              'aria-checked:bg-surface aria-checked:text-ink aria-checked:shadow-ring',
+              'aria-checked:bg-selection aria-checked:text-selection-ink dark:aria-checked:bg-surface dark:aria-checked:shadow-ring',
               m.id !== 'comment' && 'max-sm:hidden',
             )}
             onClick={() => pick(m.id)}

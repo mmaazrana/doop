@@ -31,7 +31,7 @@ const selectTriggerVariants = cva(
         md: 'h-9 text-copy',
         /* the inspector's property well, as `SelectField` draws it */
         field:
-          'h-[26px] gap-1 rounded-[7px] bg-sub px-2 font-sans text-[11.5px] font-normal shadow-none hover:shadow-none [&>svg]:size-2.5',
+          'h-[26px] gap-1 rounded-[7px] bg-sub px-2 font-sans text-[11.5px] font-normal shadow-none hover:shadow-none dark:[&>svg]:size-2.5',
       },
     },
     defaultVariants: { size: 'md' },
@@ -53,7 +53,11 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <ChevronDownIcon width={12} height={12} className="flex-none text-ink-faint" />
+        <ChevronDownIcon
+          width={12}
+          height={12}
+          className="flex-none text-ink-faint light:size-3.5 light:stroke-2 light:text-ink-soft"
+        />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )

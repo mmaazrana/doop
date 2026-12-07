@@ -76,6 +76,8 @@ export const settings = {
   languagePicked: 'Picked in this browser.',
   languageServerDefault: 'The server’s default — pick one to keep it in this browser.',
 
+  editorScale: 'Interface scale',
+  editorScaleNote: 'Size of desktop canvas panels and toolbars.',
   panelsTitle: 'Canvas panels',
   panelsDescription:
     'How the canvas editor lays out Layers, the inspector and Agents in this browser. Floating panels hover over the canvas; docked panels sit flush against the window’s edges, with the canvas between them.',

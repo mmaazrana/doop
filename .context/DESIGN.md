@@ -9,17 +9,17 @@ rather than hand-rolling primitives; it writes into `src/components/ui` per the 
 
 White system (Doop UI v2, canvas guideline `doop-ui-system`): neutral greys, no warm cream.
 
-- `--paper` `#fdfdfd` (page ground) / `--paper-deep` `#f0f0f0` (pressed or selected row fill) / `--sub`
-  `#f7f7f7` (filled field wells) - background layers.
-- `--canvas` `#f5f5f5` (`bg-canvas`) - the editor stage behind the frames, a step below white so a
+- `--paper` `#fdfdfd` (page ground) / `--paper-deep` `#e7e9ec` (pressed or selected row fill) / `--sub`
+  `#f1f2f4` (filled field wells) - background layers.
+- `--canvas` `#ececee` (`bg-canvas`) - the editor stage behind the frames, a step below white so a
   white frame reads on it without a border (frames wear no resting edge, only a soft brand ring on
   hover); in dark it is `--paper`.
 - `--surface` `#ffffff` - card/panel surfaces.
-- `--ink` `#111`, `--ink-soft` `#5f5e5b`, `--ink-faint` `#9c9b99`, `--ink-ghost` `#b8b8b8` - text, in
+- `--ink` `#111`, `--ink-soft` `#494c51`, `--ink-faint` `#5f636a`, `--ink-ghost` `#646870` - text, in
   descending emphasis (ghost: placeholders, unit letters).
-- `--line` `#dcdcdc`, `--line-soft` `#ececec` - borders/dividers.
+- `--line` `#d4d7db`, `--line-soft` `#edeef0` - borders/dividers.
 - `--brand` `#0177d3` - the one accent: selection, focus, live signal. `--accent-ink` - failure red.
-  The primary button is ink (black), not brand.
+  Light mode uses a solid blue current tool and a pale blue fill with deep blue text for selected tabs, rows and alignment controls. The primary button uses black.
 - `--code` `#17171b` / `--code-ink` `#e9e9ee` (`bg-code`, `text-code-ink`) - the dark code well of
   `CodeBlock` and the HTML editors; the same in both themes.
 - `--glaze-ring` - the silver hairline an active agent wears in the presence pill.
@@ -86,6 +86,12 @@ White system (Doop UI v2, canvas guideline `doop-ui-system`): neutral greys, no 
   browser. `index.html` paints it before the bundle loads; `src/lib/theme.ts` owns it after that
   (`initTheme()` in `main.tsx`, `useTheme()` in components). Controls: Settings -> Appearance and
   the account menu.
+- Dark mode uses near-black ground (`#050505`), charcoal panels (`#1c1c1d`) and inset field
+  wells (`#101011`). Resting edges sit close to the panel color. Focus uses the existing accent.
+- Settings → Appearance also sets the desktop canvas control scale (100% to 125% in 5% steps, default 110%).
+  Narrow windows limit enlargement to leave room for the stage. The per-browser choice lives in
+  `doop:editor-scale`. Panels and toolbars use control pixels, while frame geometry, pointer input,
+  and rulers use viewport pixels.
 - `--success` / `--success-ink` and `--warning` / `--warning-ink` are the status colours; use
   them (`bg-success`, `text-success-ink`) rather than literal greens. Text on an ink fill is
   `text-paper`, never `text-white`, so it flips with the theme. `text-white` is for brand and

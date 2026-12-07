@@ -4,6 +4,7 @@ import { canEditOpenCanvas, useStore } from '../lib/store'
 import { api } from '../lib/api'
 import { authClient } from '../lib/auth'
 import { timeAgo } from '../lib/time'
+import { controlScale } from '@/lib/editorScale'
 import { cn } from '@/lib/utils'
 import { AgentIcon } from './AgentIcon'
 import { MemoryPanel } from './MemoryPanel'
@@ -185,7 +186,7 @@ function AgentsSplit() {
   const recent = useRef<HTMLDivElement>(null)
   /* where the line started, and where the latest move put it: a release can
      land before React renders that move, so it saves this, not the state */
-  const drag = useRef<{ y: number; height: number; placed?: number } | null>(null)
+  const drag = useRef<{ y: number; height: number; scale: number; placed?: number } | null>(null)
   const [height, setHeight] = useState<number | null>(readRecentHeight)
   /* the rendered sizes, for the separator's value and range: the line also
      moves when the panel or Recent tasks changes height, not only on a drag */
@@ -239,11 +240,15 @@ function AgentsSplit() {
         onPointerDown={(e) => {
           if (e.button !== 0) return
           e.preventDefault()
-          drag.current = { y: e.clientY, height: recent.current?.offsetHeight ?? 0 }
+          drag.current = {
+            y: e.clientY,
+            scale: controlScale(e.currentTarget),
+            height: recent.current?.offsetHeight ?? 0,
+          }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
-          if (drag.current) place(drag.current.height + e.clientY - drag.current.y)
+          if (drag.current) place(drag.current.height + (e.clientY - drag.current.y) / drag.current.scale)
         }}
         onPointerUp={(e) => {
           endDrag()

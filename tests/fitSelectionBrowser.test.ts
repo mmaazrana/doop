@@ -77,10 +77,11 @@ describe.skipIf(!findBrowserPath())('zoom to selection with the panels open', ()
       const r = el.getBoundingClientRect()
       return { left: r.left, right: r.right, top: r.top }
     })
-    /* the columns butt against the stage on both sides, under the 44px bar */
+    /* the columns and the scaled bar meet the stage on all three edges */
+    const barBottom = await page.$eval('[data-slot="top-bar"]', (el) => el.getBoundingClientRect().bottom)
     expect(Math.abs(stage.left - area.left)).toBeLessThanOrEqual(1)
     expect(Math.abs(stage.right - area.right)).toBeLessThanOrEqual(1)
-    expect(stage.top).toBe(44)
+    expect(Math.abs(stage.top - barBottom)).toBeLessThanOrEqual(1)
     expect(frame.left).toBeGreaterThan(stage.left)
     expect(frame.right).toBeLessThan(stage.right)
     expect(Math.abs((frame.left + frame.right) / 2 - (stage.left + stage.right) / 2)).toBeLessThan(2)

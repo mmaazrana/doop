@@ -1341,7 +1341,7 @@ function Row({
       aria-selected={selected}
       className={cn(
         'group relative flex h-7 cursor-default select-none items-center gap-[5px] whitespace-nowrap rounded-[7px] pr-1.5 text-[12px] text-ink-soft hover:bg-sub',
-        selected && 'bg-paper-deep font-medium text-ink hover:bg-paper-deep [&_[data-icon]]:text-ink',
+        selected && 'bg-selection font-medium text-selection-ink hover:bg-selection [&_[data-icon]]:text-brand',
         /* room under the floating eye and lock, the strip's whole width, so
            neither the name nor a trailing badge runs beneath them: the strip
            paints the row's own background over whatever it covers */

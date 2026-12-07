@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 
+import { controlScale } from '@/lib/editorScale'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
@@ -54,7 +55,7 @@ function Panel({
   children,
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof panelVariants> & { resize?: PanelResize }) {
-  const drag = React.useRef<{ x: number; width: number } | null>(null)
+  const drag = React.useRef<{ x: number; width: number; scale: number } | null>(null)
   /* marks the panel while its edge is dragged; styles.css pauses the chrome's
      position transitions then, so neighbours follow the pointer in step */
   const [dragging, setDragging] = React.useState(false)
@@ -105,7 +106,7 @@ function Panel({
             if (e.button !== 0) return
             e.preventDefault()
             e.stopPropagation()
-            drag.current = { x: e.clientX, width: resizing.width }
+            drag.current = { x: e.clientX, width: resizing.width, scale: controlScale(e.currentTarget) }
             setDragging(true)
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
@@ -113,7 +114,7 @@ function Panel({
             if (!drag.current) return
             e.stopPropagation()
             const delta = (e.clientX - drag.current.x) * (resizing.edge === 'right' ? 1 : -1)
-            setWidth(drag.current.width + delta)
+            setWidth(drag.current.width + delta / drag.current.scale)
           }}
           onPointerUp={(e) => {
             endDrag()
@@ -192,7 +193,7 @@ const PanelTab = React.forwardRef<
       ref={ref}
       data-slot="panel-tab"
       className={cn(
-        'inline-flex h-[26px] items-center gap-[7px] whitespace-nowrap rounded-[8px] px-2 text-[12px] text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-paper-deep data-[state=active]:font-medium data-[state=active]:text-ink',
+        'inline-flex h-[26px] items-center gap-[7px] whitespace-nowrap rounded-[8px] px-2 text-[12px] text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-selection data-[state=active]:font-medium data-[state=active]:text-selection-ink dark:data-[state=active]:bg-paper-deep',
         className,
       )}
       {...props}
@@ -216,7 +217,7 @@ const PanelIconTab = React.forwardRef<
       ref={ref}
       data-slot="panel-icon-tab"
       className={cn(
-        'group relative inline-flex h-[26px] shrink-0 items-center rounded-[8px] px-2 font-sans text-[12px] font-normal normal-case tracking-normal text-ink-soft transition-[background-color,color] duration-200 hover:bg-paper-deep/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-paper-deep data-[state=active]:font-medium data-[state=active]:text-ink motion-reduce:transition-none',
+        'group relative inline-flex h-[26px] shrink-0 items-center rounded-[8px] px-2 font-sans text-[12px] font-normal normal-case tracking-normal text-ink-soft transition-[background-color,color] duration-200 hover:bg-paper-deep/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink data-[state=active]:bg-selection data-[state=active]:font-medium data-[state=active]:text-selection-ink dark:data-[state=active]:bg-paper-deep motion-reduce:transition-none',
         className,
       )}
       {...props}

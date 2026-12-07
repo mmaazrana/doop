@@ -140,6 +140,7 @@ import { AGENTS_MIN, LAYERS_MIN, fitPanelWidths } from '../lib/panelWidths'
 import { loadCanvasFonts } from '../lib/customFonts'
 import { t as translate, useT } from '../lib/i18n'
 import { NO_INSETS, type StageInsets } from '../lib/viewFit'
+import { useEditorScale } from '../lib/editorScale'
 import { usePanelLayout } from '../lib/panelLayout'
 
 /* The floating chrome's geometry, in px from the canvas area's edges. The
@@ -170,7 +171,7 @@ const DOCKED_BAR_H = 44
 /* how far what floats over the canvas keeps from a docked column */
 const FLOAT_GAP = 10
 /* the narrowest stage docked panels squeeze it to, while their minimums allow */
-const DOCKED_STAGE_MIN = 320
+const STAGE_MIN_WIDTH = 320
 const AGENTS_W = 280
 const PANEL_WIDTH_KEY = 'doop:canvas-panel-widths'
 
@@ -268,6 +269,7 @@ export function CanvasPage({
   const readOnly = useStore((s) => guest || !canEditOpenCanvas(s))
   const editorReady = useStore((s) => !guest && s.canvas?.id === canvasId && canEditOpenCanvas(s))
   const isMobile = useIsMobile()
+  const scalePreference = useEditorScale()
   const mobileGuest = guest && isMobile
   const [guestSheetExpanded, setGuestSheetExpanded] = useState(true)
   useCanvasAppBanner(canvasId)
@@ -796,6 +798,7 @@ export function CanvasPage({
   const rulerInset = rulersShown && !docked ? RULER_PX : 0
   const hasSelection = useStore((s) => s.selectedIds.length > 0)
 
+  const barHeight = docked ? DOCKED_BAR_H : BAR_H
   const fixedChrome = chromeLayout({
     layersOpen,
     propertiesShown,
@@ -804,11 +807,17 @@ export function CanvasPage({
     agentsWidth: 0,
     docked,
   })
+  // Zoom only the controls. Leave room for the stage before enlarging panels past their minimum widths.
+  const minimumChrome =
+    fixedChrome.left + fixedChrome.right + (layersOpen ? LAYERS_MIN : 0) + (showActivity ? AGENTS_MIN : 0)
+  const availableScale = Math.max(1, (viewportWidth - rulerInset - STAGE_MIN_WIDTH) / minimumChrome)
+  const scale = isMobile ? 1 : Math.min(Number(scalePreference) / 100, availableScale)
+  const rulerOffset = rulerInset / scale
   const panels = fitPanelWidths({
     saved: panelWidths,
-    viewport: viewportWidth,
+    viewport: viewportWidth / scale,
     /* docked, the panels squeeze the stage itself, so it keeps a usable width */
-    reserved: fixedChrome.left + fixedChrome.right + rulerInset + (docked ? DOCKED_STAGE_MIN : 0),
+    reserved: fixedChrome.left + fixedChrome.right + rulerOffset + (docked ? STAGE_MIN_WIDTH / scale : 0),
     layersOpen,
     agentsOpen: showActivity,
   })
@@ -849,8 +858,8 @@ export function CanvasPage({
   }, [rulers, uiHidden, hideUiActive, layersOpen, showActivity, hasSelection])
   useEffect(() => () => syncViewMenu(NO_CANVAS), [])
   const chromeVars = {
-    '--chrome-top': isMobile ? '0px' : `${(docked ? DOCKED_BAR_H : BAR_H) + rulerInset}px`,
-    '--rail-left': `${chrome.toolRail + rulerInset}px`,
+    '--chrome-top': isMobile ? '0px' : `${barHeight + rulerOffset}px`,
+    '--rail-left': `${chrome.toolRail + rulerOffset}px`,
     /* what floats over the canvas (the zoom pill, toasts) keeps clear of a
        docked column's edge */
     '--chrome-left': `${chrome.left + (docked ? FLOAT_GAP : 0)}px`,
@@ -861,11 +870,18 @@ export function CanvasPage({
   const stageInsets: StageInsets =
     isMobile || uiHidden || docked
       ? NO_INSETS
-      : { top: BAR_H + rulerInset, right: chrome.right, bottom: 0, left: chrome.left + rulerInset }
+      : {
+          top: BAR_H * scale + rulerInset,
+          right: chrome.right * scale,
+          bottom: 0,
+          left: chrome.left * scale + rulerInset,
+        }
   /* docked, the stage is the gap between the bar and the columns; ⌘. gives
      it the whole window back */
   const stageBounds: StageInsets | undefined =
-    docked && !uiHidden ? { top: DOCKED_BAR_H, right: chrome.right, bottom: 0, left: chrome.left } : undefined
+    docked && !uiHidden
+      ? { top: DOCKED_BAR_H * scale, right: chrome.right * scale, bottom: 0, left: chrome.left * scale }
+      : undefined
   const meFace = {
     name: me.name,
     image: avatarUrl(session?.user.image),
@@ -897,6 +913,7 @@ export function CanvasPage({
     /* --app-inset is 0 normally; the impersonation shell raises it so this
        fixed layer starts below the banner instead of under it */
     <div
+      style={{ '--editor-scale': scale } as CSSProperties}
       className={cn('fixed inset-x-0 bottom-0 top-[var(--app-inset,0px)] bg-canvas', mobileGuest && 'flex flex-col')}
     >
       {/* Floating pills over the canvas, which shows through the transparent
@@ -910,8 +927,8 @@ export function CanvasPage({
           bar's pills float below it */}
       <TopBar
         variant={docked ? 'docked' : 'canvas'}
-        className={cn(uiHidden && 'hidden')}
-        style={rulerInset ? { top: rulerInset, left: rulerInset } : undefined}
+        className={cn('editor-controls', uiHidden && 'hidden')}
+        style={rulerInset ? { top: rulerOffset, left: rulerOffset } : undefined}
       >
         <div className="flex min-w-0 items-center gap-2">
           <BarPill className="min-w-0 gap-1 pr-3 pl-1">
@@ -1058,12 +1075,12 @@ export function CanvasPage({
         />
         <div
           className={cn(
-            'pointer-events-none absolute inset-x-0 bottom-0 top-[50px] max-md:top-14',
+            'editor-controls pointer-events-none absolute inset-x-0 bottom-0 top-[50px] max-md:top-14',
             uiHidden && 'hidden',
           )}
           /* panel offsets are measured from this layer, so moving it past
              the rulers moves every panel with it */
-          style={rulerInset || docked ? { top: 'var(--chrome-top)', left: rulerInset } : undefined}
+          style={rulerInset || docked ? { top: 'var(--chrome-top)', left: rulerOffset } : undefined}
         >
           <div className="pointer-events-none absolute top-3.5 right-[var(--chrome-right)] z-30 flex flex-col items-end gap-2 transition-[right] duration-150 [&>*]:pointer-events-auto max-md:top-[56px] max-md:right-2 max-md:left-2">
             {pendingProposal && mutedProposal !== pendingProposal.id && !(showActivity && panelTab === 'memory') && (

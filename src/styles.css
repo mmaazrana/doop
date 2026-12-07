@@ -3,6 +3,7 @@
 @import 'shadcn/tailwind.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant light (&:not(:where(.dark, .dark *)));
 
 /* Key symbols (⌘ ⌥ ⇧ ⌃ ⌫ ↩ ⇥ ⎋ and the arrows) cut from the full Inter: the
    Google Fonts builds of Inter and Geist Mono leave them out, so shortcut hints
@@ -43,6 +44,8 @@
   --color-code: var(--code);
   --color-code-ink: var(--code-ink);
   --color-brand: var(--brand);
+  --color-selection: var(--selection);
+  --color-selection-ink: var(--selection-ink);
   --color-accent-ink: var(--accent-ink);
   --color-dot: var(--dot);
   --color-success: var(--success);
@@ -158,23 +161,25 @@
   --paper: #fdfdfd;
   /* the stage behind the frames: a step below white, so a white frame reads
      on it without a border (Figma's canvas grey) */
-  --canvas: #f5f5f5;
-  --paper-deep: #f0f0f0;
+  --canvas: #ececee;
+  --paper-deep: #e7e9ec;
   --surface: #ffffff;
-  --sub: #f7f7f7;
+  --sub: #f1f2f4;
   --ink: #111111;
-  --ink-soft: #5f5e5b;
-  --ink-faint: #9c9b99;
+  --ink-soft: #494c51;
+  --ink-faint: #5f636a;
   /* the quietest text: placeholders, unit letters inside fields */
-  --ink-ghost: #b8b8b8;
-  --line: #dcdcdc;
-  --line-soft: #ececec;
+  --ink-ghost: #646870;
+  --line: #d4d7db;
+  --line-soft: #edeef0;
   /* the code well (CodeBlock, the HTML editors): dark in both themes */
   --code: #17171b;
   --code-ink: #e9e9ee;
   /* Selection blue is the one accent: selection, focus, the live-agent
      signal. Red only means "something failed", which --accent-ink carries. */
   --brand: #0177d3;
+  --selection: color-mix(in srgb, var(--brand) 9%, var(--surface));
+  --selection-ink: #105e9e;
   --accent-ink: #d0341f;
   --dot: #ebebeb;
   /* Status: the fill (--success, --warning) tints and dots, the ink variant
@@ -266,6 +271,12 @@
    namespace for durations), and `corner-squircle` is the superellipse
    corner used on tiles and cards — browsers without corner-shape fall back
    to the plain radius. */
+/* The stage shares viewport pixels with pointer events and frame documents.
+   Only its desktop controls participate in the interface scale. */
+@utility editor-controls {
+  zoom: var(--editor-scale, 1);
+}
+
 @utility duration-instant {
   transition-duration: var(--duration-instant);
 }
@@ -433,25 +444,24 @@
 
 .dark {
   color-scheme: dark;
-  /* Neutral graphite, not OLED black and not warm: the same layers as the
-     white system, one step apart, so floating panels keep their edge. The
-     shadcn tokens above resolve through these, so only the primitives and
-     the shadows are redefined. */
-  --paper: #141414;
+  /* Near-black ground and inset wells separate the charcoal panels by fill. */
+  --paper: #050505;
   --canvas: var(--paper);
-  --paper-deep: #2a2a2a;
-  --surface: #1c1c1c;
-  --sub: #242424;
+  --paper-deep: #2a2a2c;
+  --surface: #1c1c1d;
+  --sub: #101011;
   --ink: #f2f2f2;
-  --ink-soft: #a9a8a5;
-  --ink-faint: #7a7976;
-  --ink-ghost: #5c5c5c;
-  --line: rgba(255, 255, 255, 0.13);
-  --line-soft: rgba(255, 255, 255, 0.08);
+  --ink-soft: #b3b3b5;
+  --ink-faint: #949496;
+  --ink-ghost: #89898b;
+  --line: #262627;
+  --line-soft: #222223;
   --dot: rgba(255, 255, 255, 0.07);
   /* Selection blue lifted for luminance on a dark ground; the failure red is
      softened the same way. */
   --brand: #3a9bef;
+  --selection: color-mix(in srgb, var(--brand) 14%, var(--surface));
+  --selection-ink: var(--ink);
   --accent-ink: #ff6b57;
   --success: #2fd47c;
   --success-ink: #6fd8a0;
@@ -460,15 +470,14 @@
   --warning-ink: #ffb58c;
   --glaze-ring: #6b6b70;
   --sidebar: #181818;
-  /* Dark surfaces cannot lift on shadow alone: each tier keeps a light-catch
-     ring on top of a deeper ambient drop. */
-  --shadow-ring: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.25);
-  --shadow-ring-hover: 0 0 0 1px rgba(255, 255, 255, 0.13), 0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
-  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 12px 40px -10px rgba(0, 0, 0, 0.7);
+  /* Resting edges stay close to their surface. Focus has its own higher-contrast ring. */
+  --shadow-ring: 0 0 0 1px rgba(255, 255, 255, 0.03), 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.25);
+  --shadow-ring-hover: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.025), 0 12px 40px -10px rgba(0, 0, 0, 0.7);
   --shadow-pop:
-    0 0 0 1px rgba(255, 255, 255, 0.11), 0 4px 12px rgba(0, 0, 0, 0.45), 0 24px 56px -16px rgba(0, 0, 0, 0.75);
+    0 0 0 1px rgba(255, 255, 255, 0.02), 0 4px 12px rgba(0, 0, 0, 0.45), 0 24px 56px -16px rgba(0, 0, 0, 0.75);
   --shadow-modal:
-    0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 2px 3px -2px rgba(0, 0, 0, 0.5), 0 3px 12px -4px rgba(0, 0, 0, 0.5),
+    0 0 0 0.5px rgba(255, 255, 255, 0.03), 0 2px 3px -2px rgba(0, 0, 0, 0.5), 0 3px 12px -4px rgba(0, 0, 0, 0.5),
     0 4px 16px -8px rgba(0, 0, 0, 0.6);
   --shadow-elevation-1-focus:
     0 0 0 2px color-mix(in srgb, var(--brand) 32%, transparent), 0 0 0 1px rgba(255, 255, 255, 0.12),
