@@ -344,6 +344,7 @@ export function NumberField({
 export function TextField({
   label,
   value,
+  mixed = false,
   unit: u,
   placeholder,
   className,
@@ -354,6 +355,7 @@ export function TextField({
 }: {
   label?: string
   value: string
+  mixed?: boolean
   unit?: string
   placeholder?: string
   /** `font-sans` on a field holding prose rather than a value */
@@ -388,7 +390,7 @@ export function TextField({
   function commit() {
     setTyped(false)
     if (scrub.scrubbing) return
-    if (typed && draft !== value) onCommit(draft)
+    if (typed && (mixed || draft !== value)) onCommit(draft)
     else setDraft(value)
   }
   return (
@@ -407,7 +409,10 @@ export function TextField({
           setDraft(e.target.value)
         }}
         onBlur={commit}
-        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        onKeyDown={(e) => {
+          if (mixed && !draft && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
+          if (e.key === 'Enter') e.currentTarget.blur()
+        }}
       />
       {u && (
         <span
@@ -433,16 +438,17 @@ export function LengthField({
   placeholder,
 }: {
   label?: string
-  value: string
+  value: string | null
   onCommit: (v: string) => void
   placeholder?: string
 }) {
-  const length = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]+)?$/.exec(value)
+  const length = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]+)?$/.exec(value ?? '')
   const unit = length?.[2] ?? 'px'
   return (
     <TextField
       label={label}
-      value={length?.[1] ?? value}
+      value={length?.[1] ?? value ?? ''}
+      mixed={value === null}
       unit={unit}
       placeholder={placeholder}
       scrub
@@ -525,6 +531,8 @@ export function ColorField({
   value,
   alpha,
   label,
+  mixed = false,
+  commitPickerOnChange = false,
   placeholder,
   className,
   trailing,
@@ -541,6 +549,8 @@ export function ColorField({
   /** given, the picker edits opacity too and commits it as the second argument */
   alpha?: number
   label?: string
+  mixed?: boolean
+  commitPickerOnChange?: boolean
   /** shown for a null value in place of "none" (a mixed colour) */
   placeholder?: string
   className?: string
@@ -592,7 +602,7 @@ export function ColorField({
     }
     const v = draft.trim().toLowerCase()
     if (v === '') {
-      if (value !== null) onCommit(null)
+      if (value !== null || mixed) onCommit(null)
       return
     }
     const hex = v.startsWith('#') ? v : `#${v}`
@@ -603,7 +613,7 @@ export function ColorField({
   function pick(next: { hex: string; alpha: number }, phase: ColorPhase) {
     const send = () => (alpha === undefined ? onCommit(next.hex) : onCommit(next.hex, next.alpha))
     if (phase === 'commit') return send()
-    if (gesture) {
+    if (gesture && !commitPickerOnChange) {
       if (phase === 'start') gesture.onStart()
       if (phase === 'end') gesture.onEnd(false)
       else send()
@@ -668,7 +678,10 @@ export function ColorField({
                 setDraft(e.target.value)
               }}
               onBlur={commit}
-              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+              onKeyDown={(e) => {
+                if (mixed && !draft && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
             />
           )}
           {trailing && (
