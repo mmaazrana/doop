@@ -12,7 +12,6 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from './ui/context-menu'
-import { tabChoiceClass, tabWellClass } from './ui/tabs'
 import { cn } from '@/lib/utils'
 import {
   TAB_SHORTCUTS,
@@ -228,10 +227,7 @@ export function DesktopTabs({ path }: { path: string }) {
         ref={listRef}
         role="tablist"
         aria-label={t('canvas.openCanvases')}
-        className={cn(
-          tabWellClass,
-          'mb-1 min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] empty:hidden [&::-webkit-scrollbar]:hidden',
-        )}
+        className="flex min-w-0 items-end overflow-x-auto overflow-y-hidden [scrollbar-width:none] empty:hidden [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((tab, index) => {
           const on = tab.id === activeId
@@ -244,8 +240,8 @@ export function DesktopTabs({ path }: { path: string }) {
                   tabIndex={0}
                   title={withShortcut(tab.name, index + 1)}
                   className={cn(
-                    tabChoiceClass,
-                    'group relative h-7 min-w-[110px] max-w-[210px] flex-1 basis-[210px] cursor-default gap-1 pr-1.5 pl-3 text-[12.5px] select-none',
+                    'group relative -mb-px flex h-9 min-w-[110px] max-w-[210px] flex-1 basis-[210px] cursor-default items-center gap-1 rounded-t-[9px] border border-transparent border-b-0 pr-1.5 pb-0.5 pl-3 text-body text-ink-soft select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none',
+                    on ? 'border-line bg-surface text-ink' : 'transition-colors hover:bg-ink/[0.04]',
                   )}
                   onPointerDown={(e) => onTabPointerDown(e, tab, index)}
                   onClick={() => navigate(`/c/${tab.id}`)}
