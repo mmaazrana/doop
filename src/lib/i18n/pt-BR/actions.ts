@@ -24,6 +24,8 @@ export const actions: Catalog['actions'] = {
   duplicateCanvas: 'Duplicar canvas',
   placeImage: 'Inserir imagem…',
   import: 'Importar…',
+  save: 'Salvar',
+  savedAutomatically: 'O Doop salva suas alterações enquanto você trabalha',
   versionHistory: 'Mostrar histórico de versões',
   export: 'Exportar…',
   exportPdf: 'Exportar frames para PDF…',

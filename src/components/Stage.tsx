@@ -1398,7 +1398,8 @@ export function Stage({
                 </Tooltip>
               ),
             )}
-            <ToolbarDivider className="md:mx-0 md:my-1 md:h-px md:w-[18px]" />
+            {/* the mode well sets itself apart on the rail; phones keep the rule */}
+            <ToolbarDivider className="md:hidden" />
             <ModeSwitch canComment={toolAllowed('comment', role)} />
           </Toolbar>
         </div>
@@ -1472,7 +1473,7 @@ function ModeSwitch({ canComment }: { canComment: boolean }) {
     <div
       role="radiogroup"
       aria-label={t('stage.canvasMode')}
-      className="flex items-center gap-0.5 md:flex-col"
+      className="flex items-center gap-0.5 md:-mx-[3px] md:mt-1 md:-mb-[3px] md:flex-col md:rounded-[10px] md:bg-well md:p-1"
       onKeyDown={onKeyDown}
     >
       {modes.map((m) => (
@@ -1483,7 +1484,7 @@ function ModeSwitch({ canComment }: { canComment: boolean }) {
             aria-checked={mode === m.id}
             tabIndex={mode === m.id ? 0 : -1}
             className={cn(
-              'aria-checked:bg-selection aria-checked:text-selection-ink dark:aria-checked:bg-surface dark:aria-checked:shadow-ring',
+              'aria-checked:bg-surface aria-checked:text-ink aria-checked:shadow-ring dark:aria-checked:bg-paper-deep dark:aria-checked:shadow-none',
               m.id !== 'comment' && 'max-sm:hidden',
             )}
             onClick={() => pick(m.id)}

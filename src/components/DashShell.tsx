@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { cn } from '@/lib/utils'
 import { authClient } from '../lib/auth'
 import { navigate } from '../App'
 import { posthog } from '../lib/posthog'
@@ -46,11 +47,14 @@ import { DOWNLOAD_URL, WEBSITE_URL } from '../lib/siteLinks'
 
 export function AccountMenu({
   face = false,
+  ringed = false,
   side,
   align,
 }: {
   /** the round presence face the editor's rail wears, instead of the ink square */
   face?: boolean
+  /** the face at 32px in its collar and ring, standing alone on the canvas */
+  ringed?: boolean
   side?: React.ComponentProps<typeof DropdownMenuContent>['side']
   align?: React.ComponentProps<typeof DropdownMenuContent>['align']
 } = {}) {
@@ -69,14 +73,18 @@ export function AccountMenu({
             aria-label={t('shell.account')}
             title={name}
             shape="round"
-            className="size-7 hover:bg-transparent focus-visible:ring-ink-faint data-[state=open]:ring-2 data-[state=open]:ring-ink-faint"
+            className={cn(
+              ringed ? 'size-[38px]' : 'size-7',
+              'hover:bg-transparent focus-visible:ring-ink-faint data-[state=open]:ring-2 data-[state=open]:ring-ink-faint',
+            )}
           >
+            {/* ringed keeps the presence face's own collar and hairline ring */}
             <Avatar
               name={name}
               image={image}
               color={colorFor(session?.user.id ?? name)}
-              size={28}
-              className="shadow-none"
+              size={ringed ? 32 : 28}
+              className={ringed ? undefined : 'shadow-none'}
             />
           </IconButton>
         ) : (

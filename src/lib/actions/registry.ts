@@ -5,6 +5,7 @@
 
 import { t, type PlainMessageKey } from '../i18n'
 import { useStore } from '../store'
+import { retryNow, useSaveStatus } from '../saveStatus'
 import { currentMe, offersUpgrade } from '../me'
 import { openUpgrade } from '../upgrade'
 import { offersFeedback, openFeedback } from '../feedback'
@@ -225,6 +226,13 @@ function copyAsPng(): boolean {
   return true
 }
 
+/** ⌘S: edits save as they happen, so it says so, or sends at once what is
+ *  waiting on the network. */
+function saveNow() {
+  if (useSaveStatus.getState().unsaved) retryNow()
+  else store().pushNotice(t('actions.savedAutomatically'))
+}
+
 const mod = (key: string, extra: Partial<Chord> = {}): Chord => ({ key, mod: true, ...extra })
 const code = (c: string, extra: Partial<Chord> = {}): Chord => ({ code: c, ...extra })
 
@@ -290,6 +298,14 @@ export const ACTIONS: readonly CanvasAction[] = [
     edit: true,
     enabled: () => !h()?.guest,
     run: () => h()?.openImport(),
+  },
+  {
+    id: 'save',
+    label: 'actions.save',
+    menu: 'file',
+    section: 2,
+    keys: [mod('s', { global: true })],
+    run: saveNow,
   },
   {
     id: 'version-history',

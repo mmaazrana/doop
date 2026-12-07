@@ -94,9 +94,12 @@ export function SideRail({
         </Toolbar>
       )}
       <Toolbar
-        aria-label={t('shell.account')}
+        aria-label={t('canvas.help')}
         orientation="vertical"
-        className={cn(docked ? cn(dockedIsland, 'mt-auto') : cn(island, 'bottom-3.5'), 'gap-1.5')}
+        className={cn(
+          docked ? cn(dockedIsland, 'mt-auto') : cn(island, guest ? 'bottom-3.5' : 'bottom-[60px]'),
+          'gap-1.5',
+        )}
         style={islandStyle}
       >
         {!guest && (
@@ -132,10 +135,18 @@ export function SideRail({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-        {/* the same account menu the dashboard rail opens, rather than
-            jumping straight into renaming */}
-        {!guest && <AccountMenu face side="left" align="end" />}
       </Toolbar>
+      {/* your face stands on its own under the island, as a presence face
+          does: the same account menu the dashboard rail opens, rather than
+          jumping straight into renaming */}
+      {!guest && (
+        <div
+          className={cn('grid w-10 place-items-center', docked ? 'mt-1.5' : cn(island, 'bottom-3.5'))}
+          style={islandStyle}
+        >
+          <AccountMenu face ringed side="left" align="end" />
+        </div>
+      )}
     </>
   )
   if (!docked) return islands

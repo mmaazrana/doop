@@ -24,6 +24,8 @@ export const actions = {
   duplicateCanvas: 'Duplicate canvas',
   placeImage: 'Place image…',
   import: 'Import…',
+  save: 'Save',
+  savedAutomatically: 'Doop saves your changes as you work',
   versionHistory: 'Show version history',
   export: 'Export…',
   exportPdf: 'Export frames to PDF…',

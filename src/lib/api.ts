@@ -402,6 +402,7 @@ export interface IntegrationsStatus {
   }
 }
 import { getIdentity } from './identity'
+import { isResendableWrite, sendUntilLanded } from './saveStatus'
 
 function agentScope(workspaceId: string | undefined): string {
   return workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ''
@@ -455,11 +456,14 @@ export function errorMessage(err: unknown, fallback: string): string {
 }
 
 export async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    /* this client composes frames itself, so answers carry their source */
-    headers: { 'Content-Type': 'application/json', [COMPOSES_HEADER]: '1' },
-    ...init,
-  })
+  const send = () =>
+    fetch(url, {
+      /* this client composes frames itself, so answers carry their source */
+      headers: { 'Content-Type': 'application/json', [COMPOSES_HEADER]: '1' },
+      ...init,
+    })
+  /* an edit to a canvas is kept and sent again until it lands, as Figma does offline */
+  const res = isResendableWrite(url, init?.method) ? await sendUntilLanded(send) : await send()
   if (!res.ok) throw new ApiError(res.status, await res.text())
   return res.json()
 }

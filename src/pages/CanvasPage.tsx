@@ -129,6 +129,7 @@ import { Input } from '../components/ui/input'
 import { Field } from '../components/ui/field'
 import { Checkbox, CheckboxCard } from '../components/ui/checkbox'
 import { Toast, ToastAction, ToastSpinner } from '../components/ui/toast'
+import { UnsavedToast, useSaveStatusNotices } from '../components/SaveStatus'
 import { Tooltip } from '../components/ui/tooltip'
 import { Note } from '../components/ui/note'
 import { Textarea } from '../components/ui/textarea'
@@ -368,6 +369,7 @@ export function CanvasPage({
   const placeImageRef = useRef<HTMLInputElement>(null)
   const storeNotice = useStore((s) => s.notice)
   const updateReady = useStore((s) => s.updateReady)
+  const unsaved = useSaveStatusNotices()
   const limitWall = useStore((s) => s.limitWall)
   const canvasNotFound = useStore((s) => s.canvasNotFound)
 
@@ -931,13 +933,13 @@ export function CanvasPage({
         style={rulerInset ? { top: rulerOffset, left: rulerOffset } : undefined}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <BarPill className="min-w-0 gap-1 pr-3 pl-1">
+          <BarPill className="min-w-0 gap-1 pr-2 pl-1">
             <MainMenu
               trigger={
                 <Button
                   variant="bare"
                   size="icon-sm"
-                  className={barPillIconBtn}
+                  className={cn(barPillIconBtn, 'bg-well')}
                   aria-label={t('actions.mainMenu')}
                   title={t('actions.mainMenu')}
                 >
@@ -952,14 +954,9 @@ export function CanvasPage({
               </Badge>
             )}
             <CanvasIdMenu canvasId={canvasId} onCopied={showToast} />
-            {connected ? (
-              /* nothing to save for someone who can only look */
-              !readOnly && (
-                <span className="ml-1 whitespace-nowrap text-ink-faint max-lg:hidden">{t('canvas.autoSaved')}</span>
-              )
-            ) : (
-              <span className="ml-1 whitespace-nowrap text-accent-ink">{t('canvas.reconnecting')}</span>
-            )}
+            {/* saving speaks through toasts (SaveStatus); the bar only says when
+                the room itself is gone */}
+            {!connected && <span className="ml-1 whitespace-nowrap text-accent-ink">{t('canvas.reconnecting')}</span>}
           </BarPill>
         </div>
         {/* the presence pill takes the bar's true centre from 1180px; below
@@ -1008,7 +1005,7 @@ export function CanvasPage({
                 <Button
                   variant="bare"
                   size="icon-sm"
-                  className={barPillIconBtn}
+                  className={cn(barPillIconBtn, 'bg-well')}
                   aria-label={t('canvas.presentPrototypeLabel')}
                   disabled={!playFrom}
                   onClick={present}
@@ -1477,6 +1474,8 @@ export function CanvasPage({
           {t('canvas.appUpdated')}
           <ToastAction onClick={() => location.reload()}>{t('canvas.reload')}</ToastAction>
         </Toast>
+      ) : unsaved ? (
+        <UnsavedToast />
       ) : toast ? (
         <Toast>{toast}</Toast>
       ) : (
@@ -2608,7 +2607,10 @@ function CanvasIdMenu({ canvasId, onCopied }: { canvasId: string; onCopied: (msg
           focus="ring"
           aria-label={t('canvas.canvasIdMenu')}
           title={t('canvas.canvasIdTitle')}
-          className={cn(badgeVariants({ interactive: true }), 'max-md:hidden data-[state=open]:bg-current/10')}
+          className={cn(
+            badgeVariants({ interactive: true }),
+            'px-1 py-0.5 font-mono shadow-[inset_0_0_0_1px_var(--line)] max-md:hidden data-[state=open]:bg-current/10 dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.13)]',
+          )}
         >
           {canvasId}
         </Pressable>

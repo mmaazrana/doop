@@ -34,6 +34,7 @@
   --color-canvas: var(--canvas);
   --color-paper-deep: var(--paper-deep);
   --color-sub: var(--sub);
+  --color-well: var(--well);
   --color-surface: var(--surface);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
@@ -165,6 +166,9 @@
   --paper-deep: #e7e9ec;
   --surface: #ffffff;
   --sub: #f1f2f4;
+  /* the recessed well a tab strip or mode switch sits in; its active item is
+     the raised pill inside it */
+  --well: #ebebeb;
   --ink: #111111;
   --ink-soft: #494c51;
   --ink-faint: #5f636a;
@@ -450,6 +454,7 @@
   --paper-deep: #2a2a2c;
   --surface: #1c1c1d;
   --sub: #101011;
+  --well: #0d0d0d;
   --ink: #f2f2f2;
   --ink-soft: #b3b3b5;
   --ink-faint: #949496;
