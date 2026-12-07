@@ -1541,7 +1541,7 @@ function DesignTab({
               value={value}
               aria-label={t(label)}
               title={t(label)}
-              className="grid h-[26px] min-h-0 flex-1 place-items-center rounded-[7px] bg-sub p-0 hover:bg-paper-deep sm:flex-1"
+              className="grid h-[26px] min-h-0 flex-1 place-items-center rounded-[7px] bg-sub p-0 hover:bg-paper-deep data-[state=on]:inset-ring light:data-[state=on]:inset-ring-selection-ink/20 dark:data-[state=on]:bg-sub dark:data-[state=on]:inset-ring-ink/35 dark:data-[state=on]:shadow-none sm:flex-1"
             >
               <Icon size="rail" />
             </SegmentedItem>
