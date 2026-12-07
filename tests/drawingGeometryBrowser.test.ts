@@ -393,6 +393,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
         },
       ]),
     )
+    await page.click('[role="radio"][aria-label="Edit mode"]')
     await page.click('[aria-label="Rectangle"]')
     await page.click('[title="Alice: Keep this"]')
     const reply = 'textarea[placeholder="Reply… (@doop to ask the agent)"]'
