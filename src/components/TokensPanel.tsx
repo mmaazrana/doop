@@ -29,7 +29,7 @@ import { usePageCanvas } from '../lib/pages'
 import { Button } from './ui/button'
 import { Pressable } from './ui/pressable'
 import { TokenColorValue } from './ui/color-picker'
-import { Input } from './ui/input'
+import { fieldVariants, Input } from './ui/input'
 import { ListHint } from './ui/list'
 import { Modal, ModalActions, ModalLede, ModalSpacer, ModalTitle } from './ui/modal'
 import { sectionHeading } from './PagesPanel'
@@ -745,7 +745,8 @@ function ValueInput({
     control = withReset(
       <div
         className={cn(
-          'flex h-9 w-full items-center rounded-pill border border-line bg-paper px-2 focus-within:border-ink',
+          fieldVariants({ variant: 'well' }),
+          'flex items-center px-2 focus-within:border-ink focus-within:bg-surface',
           onReset && 'pr-8',
         )}
       >

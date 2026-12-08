@@ -782,7 +782,7 @@ export function TokenColorValue({
           ref={input}
           variant="bare"
           inputSize="auto"
-          className="font-mono md:text-label"
+          className="font-mono md:text-[length:inherit]"
           aria-label={t('colorPicker.tokenValue')}
           placeholder={placeholder}
           disabled={disabled}
@@ -864,7 +864,7 @@ function CreateToken({ library, color, onDone }: { library: ColorLibrary; color:
           onChange={(e) => setName(e.target.value)}
         />
       </label>
-      <div className="flex h-7 items-center gap-1.5 rounded-[7px] bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
+      <div className="flex h-7 items-center gap-1.5 rounded-[7px] bg-sub px-2 text-label focus-within:bg-surface focus-within:shadow-elevation-1-focus">
         <span className="w-11 flex-none text-caption text-ink-faint">{t('colorPicker.tokenValue')}</span>
         <TokenColorValue value={value} onChange={setValue} disabled={busy} />
       </div>
