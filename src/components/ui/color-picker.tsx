@@ -1,3 +1,5 @@
+import { Popover, PopoverContent, PopoverTrigger } from './popover'
+import { Input } from './input'
 import { IconButton } from './icon-button'
 import { ColorSwatch } from './color-swatch'
 import { DraftInput } from './color-value-input'
@@ -739,6 +741,93 @@ function LibraryTab({ library }: { library: ColorLibrary }) {
   )
 }
 
+export function TokenColorValue({
+  value,
+  preview = value,
+  onChange,
+  disabled,
+  placeholder,
+}: {
+  value: string
+  preview?: string
+  onChange: (value: string) => void
+  disabled: boolean
+  placeholder?: string
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const openedFromText = useRef(false)
+  const restoreTextFocus = useRef(false)
+  if (open && disabled) setOpen(false)
+  const color = parseColor(preview)
+  const [lastValid, setLastValid] = useState(preview)
+  if (color && preview !== lastValid) setLastValid(preview)
+  const pickerValue = color ? preview : lastValid
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) openedFromText.current = false
+        setOpen(next)
+      }}
+    >
+      <div className="flex w-full min-w-0 items-center gap-1.5">
+        <PopoverTrigger asChild>
+          <IconButton disabled={disabled} className="size-6" aria-label={t('inspector.pickColour')}>
+            <ColorSwatch className="size-3.5" color={preview} />
+          </IconButton>
+        </PopoverTrigger>
+        <Input
+          ref={input}
+          variant="bare"
+          inputSize="auto"
+          className="font-mono md:text-label"
+          aria-label={t('colorPicker.tokenValue')}
+          placeholder={placeholder}
+          disabled={disabled}
+          value={value}
+          onClick={() => {
+            openedFromText.current = true
+            setOpen(true)
+          }}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </div>
+      <PopoverContent
+        side="left"
+        align="start"
+        aria-label={t('colorPicker.dialog')}
+        className="w-[min(240px,calc(100vw-24px))] overflow-x-hidden p-0"
+        onOpenAutoFocus={(e) => {
+          if (document.activeElement === input.current) e.preventDefault()
+        }}
+        onEscapeKeyDown={(e) => {
+          restoreTextFocus.current = openedFromText.current
+          e.stopPropagation()
+        }}
+        onCloseAutoFocus={(e) => {
+          if (restoreTextFocus.current) {
+            restoreTextFocus.current = false
+            e.preventDefault()
+            input.current?.focus()
+          }
+        }}
+        onInteractOutside={(e) => {
+          if (e.target === input.current) e.preventDefault()
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <CustomTab
+          value={pickerValue}
+          alpha={(color ?? parseColor(lastValid))?.a ?? 1}
+          onChange={({ hex, alpha }) => onChange(alpha === 1 ? hex : cssColor({ ...parseColor(hex)!, a: alpha }))}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function CreateToken({ library, color, onDone }: { library: ColorLibrary; color: string; onDone: () => void }) {
   const t = useT()
   const [name, setName] = useState(() => tokenLabel(nextTokenName(library.tokens, 'color')))
@@ -775,19 +864,10 @@ function CreateToken({ library, color, onDone }: { library: ColorLibrary; color:
           onChange={(e) => setName(e.target.value)}
         />
       </label>
-      <label className="flex h-7 items-center gap-1.5 rounded-[7px] bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
+      <div className="flex h-7 items-center gap-1.5 rounded-[7px] bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
         <span className="w-11 flex-none text-caption text-ink-faint">{t('colorPicker.tokenValue')}</span>
-        <span className="relative size-3.5 flex-none overflow-hidden rounded-[3px]" style={CHECKER}>
-          <span className="absolute inset-0" style={{ background: parseColor(value) ? value : 'transparent' }} />
-        </span>
-        <input
-          aria-label={t('colorPicker.tokenValue')}
-          className="w-full min-w-0 bg-transparent font-mono text-[11px] text-ink outline-none"
-          value={value}
-          disabled={busy}
-          onChange={(e) => setValue(e.target.value)}
-        />
-      </label>
+        <TokenColorValue value={value} onChange={setValue} disabled={busy} />
+      </div>
       {error && <p className="text-caption text-accent-ink">{error}</p>}
       <button
         type="submit"

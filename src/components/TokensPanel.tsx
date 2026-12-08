@@ -28,6 +28,7 @@ import { recordUpdate, trackSave } from '../lib/history'
 import { usePageCanvas } from '../lib/pages'
 import { Button } from './ui/button'
 import { Pressable } from './ui/pressable'
+import { TokenColorValue } from './ui/color-picker'
 import { Input } from './ui/input'
 import { ListHint } from './ui/list'
 import { Modal, ModalActions, ModalLede, ModalSpacer, ModalTitle } from './ui/modal'
@@ -523,6 +524,9 @@ export function TokenModal({
           </span>
           <div className="flex min-w-0 flex-col gap-1.5">
             {[null, ...themes].map((theme) => {
+              const value = theme ? (draft.themes[theme] ?? '') : draft.value
+              const effective = value || draft.value
+              const alias = draft.type === 'color' ? aliasOf(effective) : null
               return (
                 <div
                   key={theme ?? DEFAULT_THEME}
@@ -541,7 +545,8 @@ export function TokenModal({
                   )}
                   <ValueInput
                     type={draft.type}
-                    value={theme ? (draft.themes[theme] ?? '') : draft.value}
+                    value={value}
+                    previewColor={alias ? (resolveToken(tokens, alias, theme ?? undefined) ?? effective) : effective}
                     placeholder={theme ? t('panels.tokensValueInherits') : t('panels.tokensValuePlaceholder')}
                     disabled={busy || readOnly}
                     onChange={(value) =>
@@ -634,6 +639,7 @@ function splitLength(value: string): { number: string; unit: string } | null {
 function ValueInput({
   type,
   value,
+  previewColor,
   placeholder,
   disabled,
   onChange,
@@ -641,6 +647,7 @@ function ValueInput({
 }: {
   type: TokenType
   value: string
+  previewColor: string
   placeholder: string
   disabled: boolean
   onChange: (value: string) => void
@@ -735,36 +742,21 @@ function ValueInput({
 
   let control: ReactNode
   if (kind === 'color') {
-    const hex = /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim() : '#ffffff'
-    control = (
-      <>
-        <label
-          className="relative size-8 flex-none cursor-pointer overflow-hidden rounded-control shadow-ring"
-          style={{ background: value || 'transparent' }}
-          title={t('inspector.pickColour')}
-        >
-          <Input
-            type="color"
-            variant="bare"
-            inputSize="auto"
-            aria-label={t('inspector.pickColour')}
-            className="absolute -inset-2 h-auto cursor-pointer opacity-0"
-            value={hex}
-            disabled={disabled}
-            onChange={(e) => onChange(e.target.value)}
-          />
-        </label>
-        {withReset(
-          <Input
-            variant="well"
-            className={cn('w-full min-w-0 font-mono', onReset && 'pr-8')}
-            placeholder={placeholder}
-            value={value}
-            disabled={disabled}
-            onChange={(e) => onChange(e.target.value)}
-          />,
+    control = withReset(
+      <div
+        className={cn(
+          'flex h-9 w-full items-center rounded-pill border border-line bg-paper px-2 focus-within:border-ink',
+          onReset && 'pr-8',
         )}
-      </>
+      >
+        <TokenColorValue
+          value={value}
+          preview={previewColor}
+          onChange={onChange}
+          disabled={disabled}
+          placeholder={placeholder}
+        />
+      </div>,
     )
   } else if (kind === 'family') {
     const options = [

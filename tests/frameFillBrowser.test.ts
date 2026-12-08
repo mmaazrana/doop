@@ -62,6 +62,13 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
       if (new URL(request.url()).pathname === '/api/frames/f' && request.method() === 'PATCH') {
         saved = { ...saved, ...JSON.parse(request.postData()!) }
         await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(saved) })
+      } else if (new URL(request.url()).pathname === '/api/canvases/c/tokens' && request.method() === 'POST') {
+        const { tokens } = JSON.parse(request.postData()!) as { tokens: DesignToken[] }
+        await request.respond({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ results: tokens.map(({ name }) => ({ name, result: 'created' })), tokens }),
+        })
       } else await request.continue()
     })
     await page.goto(fixtureUrl('elementPanel.html'))
@@ -107,6 +114,39 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     expect(await frame.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
     await expect.poll(() => saved.html).toMatch(/<html style="background-color: (rgb\(0, 0, 255\)|#0000ff);?"/)
   }, 30_000)
+
+  it('opens the value picker in a new token form after creating a fill token', async () => {
+    await open(
+      '<style>:root{--color-1:#123456}</style><body style="background-color:#123456"><p id="content">Hi</p></body>',
+    )
+    const swatch = 'button[aria-label="Pick fill color"]'
+    const add = 'button[aria-label="Create color token"]'
+    const value = 'input[aria-label="Value"]'
+    await page.click(swatch)
+    await page.click(add)
+    await page.click('button[type="submit"]::-p-text(Create token)')
+    await expect.poll(() => saved.html).toContain('var(--')
+    await page.click('[data-slot="popover-content"] button[aria-label="Close"]')
+    await page.click(swatch)
+    await page.click(add)
+    await page.click(value)
+    await page.waitForSelector('[role="slider"][aria-label="Saturation and brightness"]', { visible: true })
+    await page.select('select[aria-label="Color notation"]', 'rgb')
+    await page.focus('input[aria-label="Red"]')
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => page.$eval(value, (el) => el.value)).toBe('#133456')
+    await page.click('[role="combobox"][aria-label="Swatches"]')
+    await page.waitForSelector('[role="listbox"]')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="listbox"]', { hidden: true })
+    await page.waitForSelector('[role="slider"][aria-label="Saturation and brightness"]', { visible: true })
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="slider"][aria-label="Saturation and brightness"]', { hidden: true })
+    await page.waitForFunction((selector) => document.activeElement?.matches(selector), {}, value)
+    const response = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/tokens'))
+    await page.keyboard.press('Enter')
+    expect(JSON.parse((await response).postData()!).tokens[0].value).toBe('#133456')
+  })
 
   it('steps numeric channels and saves gradient, image and blend choices from the picker', async () => {
     const frame = await open('<body style="background-color:#123456"><p id="content">Hi</p></body>')
