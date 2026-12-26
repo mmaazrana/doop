@@ -140,6 +140,7 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
       expect(await gradient()).toBe(value)
     }
     const warning = '[role="alert"]::-p-text(Gradient not applied)'
+    const pickerHeight = () => page.$eval(input, (el) => el.closest('[data-slot="popover-content"]')!.scrollHeight)
     const before = await gradient()
     for (const invalid of [
       'linear-gradient(red,)',
@@ -150,8 +151,10 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     ]) {
       await typeGradient(invalid)
       expect(await page.$(warning)).toBeNull()
+      const height = await pickerHeight()
       await page.keyboard.press('Enter')
       await page.waitForSelector(warning)
+      expect(await pickerHeight()).toBe(height)
       expect(await gradient()).toBe(before)
     }
     await page.locator('[aria-label="Rotate 90° counterclockwise"]').click()

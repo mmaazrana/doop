@@ -553,11 +553,17 @@ function FillRow({
                     if (valid) replace({ ...fill, source })
                   }}
                 />
-                {invalidCss && (
-                  <p role="alert" className="mt-1 text-caption text-accent-ink">
+                <div className="mt-1 grid text-caption">
+                  <p className={cn('col-start-1 row-start-1 text-ink-soft', invalidCss && 'invisible')}>
+                    {t('colorPicker.gradientHint')}
+                  </p>
+                  <p
+                    role={invalidCss ? 'alert' : undefined}
+                    className={cn('col-start-1 row-start-1 text-accent-ink', !invalidCss && 'invisible')}
+                  >
                     {t('colorPicker.invalidGradient')}
                   </p>
-                )}
+                </div>
               </CollapsibleContent>
             </Collapsible>
           )}

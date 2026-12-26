@@ -7,6 +7,7 @@ export const colorPicker = {
   radialShape: 'Radial shape',
   circle: 'Circle',
   ellipse: 'Ellipse',
+  gradientHint: 'Enter one CSS gradient using colors or known color tokens.',
   invalidGradient: 'Gradient not applied. Check the CSS and use literal colors or known color tokens.',
   gradientCss: 'Gradient CSS',
   'blend-normal': 'Normal',

@@ -9,6 +9,7 @@ export const colorPicker: Catalog['colorPicker'] = {
   ellipse: 'Эллипс',
   radialShape: 'Форма градиента',
   rotateGradient: 'Повернуть на 90° против часовой стрелки',
+  gradientHint: 'Введите один CSS-градиент со значениями цветов или известными токенами цвета.',
   invalidGradient: 'Градиент не применён. Проверьте CSS и используйте значения цветов или известные токены цвета.',
   gradientCss: 'CSS градиента',
   'blend-normal': 'Обычный',
