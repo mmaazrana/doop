@@ -316,6 +316,7 @@ function FillRow({
     fill.kind === 'gradient' ? gradientCss(fill.gradient, true) : fill.kind === 'solid' ? paint(stop, true) : undefined
   const opacity = fill.kind === 'solid' ? stop.alpha : fill.kind === 'other' ? 1 : (fill.opacity ?? 1)
   function changeType(next: string) {
+    setInvalidCss(false)
     setImageBlend(next === 'image' && fill.kind !== 'image' ? mode : null)
     if (next === fill.kind || next === 'image') return
     select(0)
@@ -499,7 +500,10 @@ function FillRow({
                   selected={fill.gradient.stops[selected] ? selected : 0}
                   select={select}
                   renderColor={renderColor}
-                  change={(patch) => replace({ ...fill, source: undefined, gradient: { ...fill.gradient, ...patch } })}
+                  change={(patch) => {
+                    setInvalidCss(false)
+                    replace({ ...fill, source: undefined, gradient: { ...fill.gradient, ...patch } })
+                  }}
                 />
               ) : fill.kind === 'solid' ? (
                 <ColorPicker

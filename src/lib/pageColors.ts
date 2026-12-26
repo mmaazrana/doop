@@ -3,8 +3,7 @@ import { currentPageCanvas } from './pages'
 
 const PAINT_SOURCE =
   /<style\b[^>]*>([\s\S]*?)<\/style>|\s(?:style|fill|stroke|color|stop-color|bgcolor)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
-const PAINT_VALUE =
-  /(?:^|[;{])\s*(?:--[\w-]+|[\w-]*color|background(?:-image)?|border(?:-[\w-]+)?|outline|(?:box|text)-shadow|fill|stroke)\s*:\s*([^;{}]+)/gi
+const DECLARATION = /(?:^|[;{])\s*([\w-]+)\s*:\s*([^;{}]+)/g
 const COLOR_IN_SOURCE =
   /url\([^)]*\)|#[0-9a-f]{3,8}\b|(?:rgba?|hsla?|oklch|oklab|lab|lch|color|hwb)\([^()]*\)|(?<![\w-])[a-z]+(?![\w-])/gi
 
@@ -14,12 +13,18 @@ const cache = new WeakMap<object, Counts>()
 function count(source: string) {
   const counts: Counts = new Map()
   const parsed = new Map<string, string | null>()
-  function collect(value: string) {
+  function collect(value: string, property?: string) {
+    const allowNames =
+      !property ||
+      /^(?:--|background|border|outline|fill|stroke|filter)|color$|shadow|text-(?:stroke|decoration|emphasis)/i.test(
+        property,
+      )
     for (const [raw] of value.matchAll(COLOR_IN_SOURCE)) {
+      const named = /^[a-z]+$/i.test(raw)
+      if (named && !allowNames) continue
       let key = parsed.get(raw)
       if (key === undefined) {
         if (/^url\(/i.test(raw)) continue
-        const named = /^[a-z]+$/i.test(raw)
         const color = named && (!CSS.supports('color', raw) || /^currentcolor$/i.test(raw)) ? null : parseColor(raw)
         key = color?.a ? swatchValue(color) : null
         parsed.set(raw, key)
@@ -28,9 +33,12 @@ function count(source: string) {
     }
   }
   for (const [sourceText, sheet, double, single, bare] of source.matchAll(PAINT_SOURCE)) {
-    const css = sheet ?? double ?? single ?? bare ?? ''
-    if (sheet === undefined && !/^\sstyle\s*=/i.test(sourceText)) collect(css)
-    else for (const [, value] of css.matchAll(PAINT_VALUE)) collect(value!)
+    const css =
+      sheet ??
+      (double ?? single ?? bare ?? '').replace(/&(?:quot|#34|#x22);/gi, '"').replace(/&(?:apos|#39|#x27);/gi, "'")
+    const clean = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    if (sheet === undefined && !/^\sstyle\s*=/i.test(sourceText)) collect(clean)
+    else for (const [, property, value] of clean.matchAll(DECLARATION)) collect(value!, property)
   }
   return counts
 }

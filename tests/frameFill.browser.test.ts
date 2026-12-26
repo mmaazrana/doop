@@ -131,7 +131,15 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     await frame.waitForFunction(() => getComputedStyle(document.body).backgroundBlendMode === 'multiply, normal')
     expect(await page.$('input[aria-label="Gradient CSS"]')).toBeNull()
     await page.click('[data-slot="collapsible-trigger"]::-p-text(Gradient CSS)')
-    const gradient = () => page.$eval('input[aria-label="Gradient CSS"]', (el) => (el as HTMLInputElement).value)
+    const input = 'input[aria-label="Gradient CSS"]'
+    const gradient = () => page.$eval(input, (el) => (el as HTMLInputElement).value)
+    async function typeGradient(value: string) {
+      await page.focus(input)
+      await page.$eval(input, (el) => (el as HTMLInputElement).select())
+      await page.keyboard.type(value)
+      expect(await gradient()).toBe(value)
+    }
+    const warning = '[role="alert"]::-p-text(Gradient not applied)'
     const before = await gradient()
     for (const invalid of [
       'linear-gradient(red,)',
@@ -140,11 +148,17 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
       'linear-gradient(red,blue',
       'linear-gradient(var(--a),rgb(0,0,0)',
     ]) {
-      await channel('Gradient CSS', invalid)
+      await typeGradient(invalid)
+      expect(await page.$(warning)).toBeNull()
+      await page.keyboard.press('Enter')
+      await page.waitForSelector(warning)
       expect(await gradient()).toBe(before)
-      expect(await page.$('[role="alert"]::-p-text(Gradient not applied)')).toBeTruthy()
     }
-    await channel('Gradient CSS', 'radial-gradient(circle, var(--brand), blue)')
+    await page.locator('[aria-label="Rotate 90° counterclockwise"]').click()
+    await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.includes('270deg'))
+    await page.waitForSelector(warning, { hidden: true })
+    await typeGradient('radial-gradient(circle, var(--brand), blue)')
+    await page.keyboard.press('Enter')
     await frame.waitForFunction(() =>
       getComputedStyle(document.body).backgroundImage.startsWith('radial-gradient(circle'),
     )
@@ -198,12 +212,13 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
 
   it('includes named and modern page colors without matching ID selectors', async () => {
     await open(
-      '<style>#fab {color: red}</style><body style="background:#112233"><p id="content" style="color:oklch(100% 0 0)">Hi</p></body>',
+      '<style>#fab {color:red; /* Brand */ --brand:#123456;filter:drop-shadow(0 0 2px #ABCDEF)}</style><body style="background:#112233"><p id="content" style="color:oklch(100% 0 0);background-image:url(&quot;logo.png&quot;),linear-gradient(#556677,#445566)">Hi</p></body>',
     )
     await page.click('[aria-label="Edit fill"]')
     await page.waitForSelector('button[aria-label="#112233"]')
-    expect(await page.$('button[aria-label="#FF0000"]')).toBeTruthy()
-    expect(await page.$('button[aria-label="#FFFFFF"]')).toBeTruthy()
+    for (const color of ['#FF0000', '#FFFFFF', '#123456', '#ABCDEF', '#556677', '#445566']) {
+      expect(await page.$(`button[aria-label="${color}"]`), color).toBeTruthy()
+    }
     expect(await page.$('button[aria-label="#FFAABB"]')).toBeNull()
   })
 
