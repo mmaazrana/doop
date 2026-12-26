@@ -26,7 +26,7 @@ export function useFillGesture() {
     }
     // A blur commits key repeats but cancels an interrupted drag.
     function finish(cancel = !!pointer) {
-      controller.abort()
+      controller.abort(cancel)
       if (pointer && target?.hasPointerCapture(pointer.pointerId)) target.releasePointerCapture(pointer.pointerId)
       active.current = null
       if (started) scrub?.onEnd(cancel)
@@ -49,7 +49,7 @@ export function useFillGesture() {
   function drag(
     e: ReactPointerEvent,
     preview: (event: PointerEvent) => (() => void) | undefined,
-    clearPreview: () => void,
+    clearPreview: (cancelled: boolean) => void,
     immediate = false,
   ) {
     if (e.button !== 0 || !e.isPrimary || active.current) return
@@ -67,7 +67,7 @@ export function useFillGesture() {
     }
     signal.addEventListener('abort', () => {
       if (frame !== undefined) cancelAnimationFrame(frame)
-      clearPreview()
+      clearPreview(signal.reason === true)
     })
     function update(event: PointerEvent) {
       if (event.pointerId !== e.pointerId) return

@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect, useLayoutEffect, useRef, type ReactNode, type CSSProperties } from 'react'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from './popover'
+import { Pressable } from './pressable'
+import { Input } from './input'
 import { IconButton } from './icon-button'
 import { PanelTab, PanelTabPanel, PanelTabs, PanelTabsRoot } from './panel'
 import { cn } from '@/lib/utils'
@@ -8,6 +10,7 @@ import { parseColor } from '@/lib/colorModel'
 import { eyeDropper } from '@/lib/eyeDropper'
 import { loadPageColors } from '@/lib/pageColors'
 import {
+  aliasOf,
   effectiveValue,
   isTokenName,
   nextTokenName,
@@ -251,8 +254,7 @@ function SwatchButton({
   selected?: boolean
 }) {
   return (
-    <button
-      type="button"
+    <Pressable
       title={label}
       aria-label={label}
       aria-pressed={selected}
@@ -265,7 +267,7 @@ function SwatchButton({
       <span className="block size-full overflow-hidden rounded-tag inset-ring inset-ring-line" style={CHECKER}>
         <span className="block size-full" style={{ backgroundColor: css }} />
       </span>
-    </button>
+    </Pressable>
   )
 }
 
@@ -312,7 +314,7 @@ export function TokenBrowser({
   useLayoutEffect(() => {
     const list = results.current
     if (!list) return
-    const selected = list.querySelector<HTMLElement>('[aria-selected="true"], [aria-pressed="true"]')
+    const selected = list.querySelector<HTMLElement>('[aria-pressed="true"]')
     list.scrollTop = selected && !query ? selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2 : 0
   }, [library.bound, grid, query])
 
@@ -337,7 +339,9 @@ export function TokenBrowser({
       <div className="flex shrink-0 items-center gap-2 border-y border-line-soft px-3 py-1.5">
         <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-ink-soft focus-within:text-ink">
           <SearchIcon size={14} className="flex-none" />
-          <input
+          <Input
+            variant="bare"
+            inputSize="auto"
             aria-label={t('colorPicker.search')}
             placeholder={t('colorPicker.search')}
             className="w-full min-w-0 bg-transparent text-body text-ink outline-none placeholder:text-ink-faint"
@@ -358,7 +362,7 @@ export function TokenBrowser({
       </div>
       <div
         ref={results}
-        role={grid ? 'group' : 'listbox'}
+        role="group"
         aria-label={t('inspector.tokenPick')}
         className={cn('relative max-h-[320px] overflow-y-auto py-1.5', className)}
       >
@@ -388,15 +392,13 @@ function TokenRow({ token, library }: { token: DesignToken; library: TokenLibrar
   const value = effectiveValue(token, library.theme)
   const label = tokenLabel(token.name)
   return (
-    <button
-      type="button"
-      role="option"
+    <Pressable
       aria-label={label}
       aria-description={value}
-      aria-selected={selected}
+      aria-pressed={selected}
       title={`${label} · ${value}`}
       onClick={() => library.onPick(token.name)}
-      className="flex h-9 w-full items-center gap-2.5 px-3 text-left text-body text-ink outline-none hover:bg-sub focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset aria-selected:bg-brand/15"
+      className="flex h-9 w-full items-center gap-2.5 px-3 text-left text-body text-ink hover:bg-sub aria-pressed:bg-brand/15"
     >
       {token.type === 'color' && (
         <span className="size-[18px] flex-none overflow-hidden rounded-tag inset-ring inset-ring-line" style={CHECKER}>
@@ -411,7 +413,7 @@ function TokenRow({ token, library }: { token: DesignToken; library: TokenLibrar
         {token.type === 'fontFamily' ? value.split(',')[0]!.trim() : value}
       </span>
       <span className="grid w-3.5 flex-none place-items-center">{selected && <CheckIcon size={14} />}</span>
-    </button>
+    </Pressable>
   )
 }
 
@@ -429,7 +431,9 @@ function CreateToken({ library, onDone }: { library: ColorLibrary; onDone: () =>
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const typed = normalizeTokenName(name)
-  const ready = isTokenName(typed) && CSS.supports('color', value) && parseColor(value) !== null && !busy
+  const alias = aliasOf(value)
+  const color = alias ? resolveToken(library.tokens, alias, library.theme) : value
+  const ready = !busy && isTokenName(typed) && !!color && CSS.supports('color', color) && parseColor(color) !== null
   return (
     <form
       className="flex flex-col gap-2 px-3 pb-3"
@@ -451,21 +455,25 @@ function CreateToken({ library, onDone }: { library: ColorLibrary; onDone: () =>
           .finally(() => setBusy(false))
       }}
     >
-      <label className="flex h-7 items-center gap-1.5 rounded-[7px] bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
+      <label className="flex h-7 items-center gap-1.5 rounded-row bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
         <span className="w-11 flex-none text-caption text-ink-faint">{t('colorPicker.tokenName')}</span>
-        <input
+        <Input
+          variant="bare"
+          inputSize="auto"
           aria-label={t('colorPicker.tokenName')}
           autoFocus
-          className="w-full min-w-0 bg-transparent font-mono text-[11px] text-ink outline-none"
+          className="w-full min-w-0 bg-transparent font-mono desktop:text-caption"
           value={name}
           disabled={busy}
           onChange={(e) => setName(e.target.value)}
         />
       </label>
-      <div className="flex h-7 items-center gap-1.5 rounded-[7px] bg-sub px-2 text-label focus-within:bg-surface focus-within:shadow-elevation-1-focus">
+      <div className="flex h-7 items-center gap-1.5 rounded-row bg-sub px-2 text-label focus-within:bg-surface focus-within:shadow-elevation-1-focus">
         <span className="w-11 flex-none text-caption text-ink-faint">{t('colorPicker.tokenValue')}</span>
-        <input
-          className="min-w-0 flex-1 font-mono"
+        <Input
+          variant="bare"
+          inputSize="auto"
+          className="min-w-0 flex-1 font-mono desktop:text-caption"
           aria-label={t('colorPicker.tokenValue')}
           value={value}
           onChange={(e) => setValue(e.target.value)}
@@ -473,13 +481,14 @@ function CreateToken({ library, onDone }: { library: ColorLibrary; onDone: () =>
         />
       </div>
       {error && <p className="text-caption text-accent-ink">{error}</p>}
-      <button
+      <Pressable
+        focus="ring"
         type="submit"
         disabled={!ready}
-        className="h-7 rounded-[7px] bg-ink text-label font-medium text-paper disabled:opacity-30"
+        className="h-7 rounded-row bg-ink text-center text-label font-medium text-paper disabled:opacity-30"
       >
         {busy ? t('colorPicker.creating') : t('colorPicker.create')}
-      </button>
+      </Pressable>
     </form>
   )
 }

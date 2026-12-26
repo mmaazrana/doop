@@ -9,6 +9,7 @@ export const colorPicker: Catalog['colorPicker'] = {
   radialShape: 'Forma radial',
   circle: 'Círculo',
   ellipse: 'Elipse',
+  invalidGradient: 'Gradiente não aplicado. Confira o CSS e use cores literais ou tokens de cor conhecidos.',
   gradientCss: 'CSS do gradiente',
   'blend-normal': 'Normal',
   'blend-multiply': 'Multiplicar',

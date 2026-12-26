@@ -286,6 +286,7 @@ function FillRow({
   const t = useT()
   const [imageBlend, setImageBlend] = useState<string | null>(null)
   const [selected, select] = useState(0)
+  const [invalidCss, setInvalidCss] = useState(false)
   const type = imageBlend === null ? fill.kind : 'image'
   const mode = fill.settings['background-blend-mode']
   const blend = (
@@ -410,6 +411,7 @@ function FillRow({
         onOpenChange={(value) => {
           setOpen(value)
           setImageBlend(null)
+          setInvalidCss(false)
           select(0)
         }}
       >
@@ -539,12 +541,19 @@ function FillRow({
                   label={t('colorPicker.gradientCss')}
                   resetOnCommit
                   value={fill.source ?? (fill.kind === 'gradient' ? gradientCss(fill.gradient) : '')}
+                  onEditStart={() => setInvalidCss(false)}
                   onCommit={(text) => {
                     const source = text.trim()
-                    if (!validGradient(source, fill, libraryFor(stop, edit))) return
-                    replace({ ...fill, source })
+                    const valid = validGradient(source, fill, libraryFor(stop, edit))
+                    setInvalidCss(!valid)
+                    if (valid) replace({ ...fill, source })
                   }}
                 />
+                {invalidCss && (
+                  <p role="alert" className="mt-1 text-caption text-accent-ink">
+                    {t('colorPicker.invalidGradient')}
+                  </p>
+                )}
               </CollapsibleContent>
             </Collapsible>
           )}

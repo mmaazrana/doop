@@ -3,22 +3,34 @@ import { currentPageCanvas } from './pages'
 
 const PAINT_SOURCE =
   /<style\b[^>]*>([\s\S]*?)<\/style>|\s(?:style|fill|stroke|color|stop-color|bgcolor)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
-const COLOR_IN_SOURCE = /url\([^)]*\)|#[0-9a-f]{8}\b|#[0-9a-f]{6}\b|#[0-9a-f]{3,4}\b|rgba?\([^()]*\)|hsla?\([^()]*\)/gi
+const PAINT_VALUE =
+  /(?:^|[;{])\s*(?:--[\w-]+|[\w-]*color|background(?:-image)?|border(?:-[\w-]+)?|outline|(?:box|text)-shadow|fill|stroke)\s*:\s*([^;{}]+)/gi
+const COLOR_IN_SOURCE =
+  /url\([^)]*\)|#[0-9a-f]{3,8}\b|(?:rgba?|hsla?|oklch|oklab|lab|lch|color|hwb)\([^()]*\)|(?<![\w-])[a-z]+(?![\w-])/gi
 
 type Counts = Map<string, number>
 const cache = new WeakMap<object, Counts>()
 
 function count(source: string) {
   const counts: Counts = new Map()
-  for (const [, sheet, double, single, bare] of source.matchAll(PAINT_SOURCE)) {
-    const css = sheet ?? double ?? single ?? bare ?? ''
-    for (const match of css.matchAll(COLOR_IN_SOURCE)) {
-      if (/^url/i.test(match[0])) continue
-      const color = parseColor(match[0])
-      if (!color || color.a === 0) continue
-      const key = swatchValue(color)
-      counts.set(key, (counts.get(key) ?? 0) + 1)
+  const parsed = new Map<string, string | null>()
+  function collect(value: string) {
+    for (const [raw] of value.matchAll(COLOR_IN_SOURCE)) {
+      let key = parsed.get(raw)
+      if (key === undefined) {
+        if (/^url\(/i.test(raw)) continue
+        const named = /^[a-z]+$/i.test(raw)
+        const color = named && (!CSS.supports('color', raw) || /^currentcolor$/i.test(raw)) ? null : parseColor(raw)
+        key = color?.a ? swatchValue(color) : null
+        parsed.set(raw, key)
+      }
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1)
     }
+  }
+  for (const [sourceText, sheet, double, single, bare] of source.matchAll(PAINT_SOURCE)) {
+    const css = sheet ?? double ?? single ?? bare ?? ''
+    if (sheet === undefined && !/^\sstyle\s*=/i.test(sourceText)) collect(css)
+    else for (const [, value] of css.matchAll(PAINT_VALUE)) collect(value!)
   }
   return counts
 }

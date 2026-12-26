@@ -917,12 +917,17 @@ function useTokenFields<T extends PaintInfo>(
       onDetach={detach(property, literal)}
     />
   )
-  const colors = (property: string, literal: (info: T) => string | null, extra: StylePatch = {}) =>
+  const colors = (
+    property: string,
+    literal: (info: T) => string | null,
+    extra: StylePatch = {},
+    createLiteral = literal,
+  ) =>
     colorLibrary(
       frame,
       tokens,
       bound(property)?.name,
-      commonValue(selection, literal),
+      commonValue(selection, createLiteral),
       (name) => apply(() => ({ [property]: `var(${name})`, ...extra })),
       detach(property, literal),
     )
@@ -1769,7 +1774,7 @@ function DesignTab({
               value={textMixed('color') ? null : swatchHex(info.color)}
               picker={{
                 commitOnEnd: !!picked,
-                library: colors('color', (el) => (el.textMixed?.color ? null : textLiteral(el))),
+                library: colors('color', textLiteral, {}, (el) => (el.textMixed?.color ? null : textLiteral(el))),
                 alpha: colorAlpha(info.color),
                 onAlpha: selection.some((el) => el.textMixed?.color)
                   ? undefined

@@ -654,6 +654,22 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await expect.poll(() => saved.html).toContain('rgba(18, 52, 86, 0.75)')
   })
 
+  it('keeps the base text color when detaching a token from mixed text', async () => {
+    const frame = await seedPanel(
+      '<body style="--ink:#123456"><p id="mixed" style="width:120px;color:var(--ink)">Text <span style="color:red">red</span></p></body>',
+      '#mixed',
+    )
+    await page.evaluate(() =>
+      (window as unknown as TokensWindow).elementPanelHarness.tokens([
+        { name: '--ink', type: 'color', value: '#123456', order: 0, updatedAt: 0, updatedBy: 'Tester' },
+      ]),
+    )
+    await page.locator('[data-token-chip]').click()
+    await page.locator('[data-slot="popover-content"] ::-p-text(Detach from ink)').click()
+    await expect.poll(() => saved.html).not.toContain('var(--ink)')
+    expect(await frame.$eval('#mixed', (el) => getComputedStyle(el).color)).toBe('rgb(18, 52, 86)')
+  })
+
   it('keeps SVG fill opacity separate when detaching a color token', async () => {
     const frame = await seedPanel(
       '<body style="--brand:#ef446c"><svg id="icon" width="120" height="80"><rect width="120" height="80" style="fill:var(--brand);fill-opacity:0.5"/></svg></body>',
@@ -1452,10 +1468,11 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
       ]),
     )
     await page.evaluate(() => window.elementPanelHarness.select('#bound'))
-    const options = '[data-slot="popover-content"] [role="option"]'
+    const options = '[data-slot="popover-content"] button[aria-pressed][aria-description]'
+
     const picked = () =>
       page.$$eval(options, (rows) =>
-        rows.filter((row) => row.getAttribute('aria-selected') === 'true').map((row) => row.textContent),
+        rows.filter((row) => row.getAttribute('aria-pressed') === 'true').map((row) => row.textContent),
       )
     /* the name opens the menu with the bound token ticked, and a second press leaves it open */
     await (await page.waitForSelector('[data-token-chip]'))!.click()

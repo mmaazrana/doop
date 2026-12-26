@@ -985,7 +985,7 @@ export function ColorPicker({
               : undefined
           }
         />
-        {onAlpha && <AlphaSlider color={shown} alpha={alpha} commit={onAlpha} />}
+        {onAlpha && <AlphaSlider color={shown} alpha={alpha} commit={onAlpha} commitOnEnd={commitOnEnd} />}
         <div className="flex items-center gap-1.5">
           <Select
             value={format}
@@ -1059,15 +1059,27 @@ export function ColorPicker({
   )
 }
 
-function AlphaSlider({ color, alpha, commit }: { color: string; alpha: number; commit: (value: number) => void }) {
+function AlphaSlider({
+  color,
+  alpha,
+  commit,
+  commitOnEnd,
+}: {
+  color: string
+  alpha: number
+  commit: (value: number) => void
+  commitOnEnd?: boolean
+}) {
   const t = useT()
+  const scrub = useContext(PropertyScrubContext)
   const editing = useRef<'pointer' | 'key' | null>(null)
+  const endPreview = useRef<((cancel: boolean) => void) | null>(null)
   const [draft, setDraft] = useState<number | null>(null)
-  function finish() {
-    if (editing.current && draft !== null) commit(draft / 100)
-    cancel()
-  }
-  function cancel() {
+  useLayoutEffect(() => () => endPreview.current?.(true), [])
+  function finish(cancel = false) {
+    if (endPreview.current) endPreview.current(cancel)
+    else if (!cancel && editing.current && draft !== null) commit(draft / 100)
+    endPreview.current = null
     editing.current = null
     setDraft(null)
   }
@@ -1086,14 +1098,21 @@ function AlphaSlider({ color, alpha, commit }: { color: string; alpha: number; c
           '),repeating-conic-gradient(var(--line) 0 25%,var(--surface) 0 50%) 0 0/8px 8px',
       }}
       onPointerDown={(e) => {
-        if (e.button !== 0) return
+        if (e.button !== 0 || !e.isPrimary || editing.current) return
         editing.current = 'pointer'
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
       onChange={(e) => {
         const n = e.target.valueAsNumber
-        if (editing.current) setDraft(n)
-        else commit(n / 100)
+        if (!editing.current) return commit(n / 100)
+        setDraft(n)
+        if (editing.current === 'pointer' && !commitOnEnd && scrub) {
+          if (!endPreview.current) {
+            scrub.onStart()
+            endPreview.current = scrub.onEnd
+          }
+          commit(n / 100)
+        }
       }}
       onKeyDown={(e) => {
         if (e.key.startsWith('Arrow') && !editing.current) editing.current = 'key'
@@ -1101,10 +1120,10 @@ function AlphaSlider({ color, alpha, commit }: { color: string; alpha: number; c
       onKeyUp={(e) => {
         if (e.key.startsWith('Arrow') && editing.current === 'key') finish()
       }}
-      onBlur={() => (editing.current === 'key' ? finish() : cancel())}
-      onPointerUp={finish}
-      onLostPointerCapture={cancel}
-      onPointerCancel={cancel}
+      onBlur={() => finish(editing.current !== 'key')}
+      onPointerUp={() => finish()}
+      onLostPointerCapture={() => finish(true)}
+      onPointerCancel={() => finish(true)}
     />
   )
 }

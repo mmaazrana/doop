@@ -183,6 +183,8 @@ describe('TokensSection', () => {
     expect(value.value).toBe('rgba(255, 0, 0, 0.5)')
     type(opacity, '25')
     expect(value.value).toBe('rgba(255, 0, 0, 0.25)')
+    type(value, 'var(--brand)')
+    expect(document.querySelector('input[type="range"][aria-label="Opacity"]')).toBeNull()
   })
 
   it('opens a token with a row per theme, resets a theme, and saves only what changed', async () => {

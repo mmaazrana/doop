@@ -328,7 +328,7 @@ export function TokensSection() {
 }
 
 /** A color's resolved swatch; other types show a quiet type mark. */
-export function TokenSwatch({
+function TokenSwatch({
   token,
   tokens,
   size = 14,
@@ -761,11 +761,16 @@ function ValueInput({
           disabled={disabled}
           alpha={alpha}
           onPaint={change}
-          onAlpha={(a) => {
-            if (!color) return
-            const css = value.trim()
-            onChange(/^(?:oklch|oklab|lab|lch|color)\(/.test(css) ? withPaintAlpha(css, a) : cssColor({ ...color, a }))
-          }}
+          onAlpha={
+            !color
+              ? undefined
+              : (a) => {
+                  const css = value.trim()
+                  onChange(
+                    /^(?:oklch|oklab|lab|lch|color)\(/.test(css) ? withPaintAlpha(css, a) : cssColor({ ...color, a }),
+                  )
+                }
+          }
           onCommit={(hex) => change(hex, alpha || 1)}
         />
         {withReset(

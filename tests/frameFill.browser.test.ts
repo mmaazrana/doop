@@ -99,12 +99,19 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
 
   it('creates and binds a token from the current picker value', async () => {
     const frame = await open('<body style="--accent:#336699;background-color:#336699"><div id="content"></div></body>')
+    await page.evaluate(() =>
+      (window as unknown as FillWindow).elementPanelHarness.tokens([
+        { name: '--brand', type: 'color', value: '#336699', order: 0, updatedAt: 0, updatedBy: 'Tester' },
+      ]),
+    )
     await page.click('[aria-label="Edit fill"]')
     await page.click('[aria-label="Create color token"]')
     expect(await page.$eval('[data-slot="popover-content"] h3', (el) => el.textContent)).toBe('Create color token')
     expect(await page.$eval('input[aria-label="Value"]', (el) => (el as HTMLInputElement).value)).toBe('#336699')
     await page.click('input[aria-label="Name"]', { count: 3 })
     await page.keyboard.type('accent')
+    await page.click('input[aria-label="Value"]', { count: 3 })
+    await page.keyboard.type('var(--brand)')
     await page.click('[data-slot="popover-content"] button[type="submit"]')
     await frame.waitForFunction(() => document.body.style.backgroundColor === 'var(--accent)')
     await expect.poll(() => saved.html).toContain('var(--accent)')
@@ -128,12 +135,14 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     const before = await gradient()
     for (const invalid of [
       'linear-gradient(red,)',
+      'linear-gradient(var(--missing, red), blue)',
       'linear-gradient(var(--brand), bleu)',
       'linear-gradient(red,blue',
       'linear-gradient(var(--a),rgb(0,0,0)',
     ]) {
       await channel('Gradient CSS', invalid)
       expect(await gradient()).toBe(before)
+      expect(await page.$('[role="alert"]::-p-text(Gradient not applied)')).toBeTruthy()
     }
     await channel('Gradient CSS', 'radial-gradient(circle, var(--brand), blue)')
     await frame.waitForFunction(() =>
@@ -167,6 +176,35 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     await page.mouse.up()
     await expect.poll(angle).toBe('45')
     await expect.poll(background).toBe(original)
+  })
+
+  it('previews an opacity drag and commits one undo step on release', async () => {
+    const frame = await open('<body style="background:#123456"><div id="content"></div></body>')
+    await page.click('[aria-label="Edit fill"]')
+    const slider = (await page.waitForSelector('input[type="range"][aria-label="Opacity"]'))!
+    const box = (await slider.boundingBox())!
+    const color = () => frame.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    const y = box.y + box.height / 2
+    await page.mouse.move(box.x + box.width - 6, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, y, { steps: 4 })
+    await expect.poll(color).toBe('rgba(18, 52, 86, 0.5)')
+    expect(saved.html).not.toContain('rgba')
+    await page.mouse.up()
+    await expect.poll(() => saved.html).toContain('rgba(18, 52, 86, 0.5)')
+    await page.evaluate(() => (window as unknown as FillWindow).elementPanelHarness.undo())
+    await expect.poll(color).toBe('rgb(18, 52, 86)')
+  })
+
+  it('includes named and modern page colors without matching ID selectors', async () => {
+    await open(
+      '<style>#fab {color: red}</style><body style="background:#112233"><p id="content" style="color:oklch(100% 0 0)">Hi</p></body>',
+    )
+    await page.click('[aria-label="Edit fill"]')
+    await page.waitForSelector('button[aria-label="#112233"]')
+    expect(await page.$('button[aria-label="#FF0000"]')).toBeTruthy()
+    expect(await page.$('button[aria-label="#FFFFFF"]')).toBeTruthy()
+    expect(await page.$('button[aria-label="#FFAABB"]')).toBeNull()
   })
 
   it('batches stop movement before paint and flushes the final position on release', async () => {
@@ -583,6 +621,7 @@ describe.skipIf(!findBrowserPath())('frame fill', () => {
     await page.keyboard.press('Escape')
     await page.mouse.up()
     await frame.waitForFunction(() => getComputedStyle(document.body).backgroundImage.endsWith('rgb(0, 128, 0) 90%)'))
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Stop 3')
     await page.click('[aria-label="Remove stop"]')
     await page.waitForSelector('[aria-label="Stop 3"]', { hidden: true })
     await page.click('[aria-label="Remove stop"]')

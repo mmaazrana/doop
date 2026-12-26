@@ -252,7 +252,13 @@ export function GradientEditor({
               focus(moved.at)
               return preview({ stops: moved.next })
             },
-            clearPreview,
+            (cancelled) => {
+              clearPreview()
+              if (cancelled) {
+                select(index)
+                button.focus({ preventScroll: true })
+              }
+            },
           )
         }}
       >

@@ -9,6 +9,7 @@ export const colorPicker: Catalog['colorPicker'] = {
   ellipse: '椭圆形',
   radialShape: '径向形状',
   rotateGradient: '逆时针旋转 90°',
+  invalidGradient: '渐变未应用。请检查 CSS，并使用具体颜色值或已知的颜色令牌。',
   gradientCss: '渐变 CSS',
   'blend-normal': '正常',
   'blend-multiply': '正片叠底',
