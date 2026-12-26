@@ -17,13 +17,14 @@ import { hexToRgb, rgbToHex } from '../../../shared/cmyk'
 import { hslToRgb, rgbToHsl } from '@/lib/colorChannels'
 import { rgbToHex as cssHex } from '@/lib/cssValues'
 import { Button } from './button'
-import { Popover, PopoverContent, PopoverTrigger } from './popover'
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
 import { useValueScrub } from '@/hooks/use-value-scrub'
 import { slidePosition, useValueSlide } from '@/hooks/use-value-slide'
-import { ChevronDownIcon, UnlinkIcon } from './icons'
+import { resolveToken, tokenLabel } from '../../../shared/designTokens'
+import { BracesIcon, ChevronDownIcon, UnlinkIcon } from './icons'
 
 /* The dense property controls of an inspector rail: a 26px row with a label
    column and one or more 26px fields, each carrying a faint unit at its
@@ -78,7 +79,10 @@ function editText(input: RefObject<HTMLInputElement | null>) {
  *  the label of its text input. A field bound to a token holds no text input,
  *  and a label hands every click inside it to the first control it holds, the
  *  token's name, so a bound field is a plain box. */
-function FieldShell({ bound, ...props }: HTMLAttributes<HTMLElement> & { bound: boolean }) {
+function FieldShell({
+  bound,
+  ...props
+}: HTMLAttributes<HTMLElement> & { bound: boolean; ref?: (node: HTMLElement | null) => void }) {
   return bound ? <div data-field {...props} /> : <label data-field {...props} />
 }
 
@@ -134,8 +138,6 @@ export function PropertyRow({ label, children }: { label: string; children: Reac
 export interface FieldToken {
   name: string
   value: string | null
-  /** the resolved color, for a swatch */
-  swatch?: string
   onDetach: () => void
   /** opens the field's token picker */
   onPick: () => void
@@ -155,7 +157,7 @@ function TokenButton({ token, lead, className }: { token: FieldToken; lead: Reac
     <button
       type="button"
       data-token-chip
-      aria-haspopup="listbox"
+      aria-haspopup="dialog"
       aria-expanded={token.picking}
       className={cn('group/token flex min-w-0 flex-1 items-center self-stretch text-left outline-none', className)}
       title={t('inspector.tokenBound', { name: token.value ? `${token.name} (${token.value})` : token.name })}
@@ -651,8 +653,6 @@ export function ColorField({
   picker,
   placeholder,
   className,
-  trailing,
-  token,
   onCommit,
 }: {
   value: string | null
@@ -664,12 +664,25 @@ export function ColorField({
   /** shown for a null value in place of "none" (a mixed color) */
   placeholder?: string
   className?: string
-  /** a control after the hex: the token menu */
-  trailing?: ReactNode
-  token?: FieldToken
   onCommit: (v: string | null) => void
 }) {
   const t = useT()
+  const [open, setOpen] = useState(false)
+  const field = useRef<HTMLElement>(null)
+  const library = picker?.library
+  const bound = library?.bound
+  const resolved = bound && library ? resolveToken(library.tokens, bound, library.theme) : null
+  const fallback = open && !value ? parseColor(resolved) : null
+  const token =
+    bound && library
+      ? {
+          name: tokenLabel(bound),
+          value: resolved,
+          picking: open,
+          onPick: () => setOpen(true),
+          onDetach: library.onDetach,
+        }
+      : undefined
   const shown = value ?? ''
   const input = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState(shown)
@@ -697,59 +710,116 @@ export function ColorField({
       if (hex !== value) onCommit(hex)
     } else setDraft(shown)
   }
-  if (token)
-    return (
-      <FieldShell bound className={cn(fieldCls, 'gap-1.5', className)}>
-        {swatch}
-        <TokenButton
-          token={token}
-          className="gap-1.5"
-          lead={
-            swatch ? undefined : (
-              <span
-                className="size-4 flex-none rounded-tag inset-ring inset-ring-line"
-                style={{ background: token.swatch ?? 'transparent' }}
-              />
-            )
-          }
-        />
-        <TokenDetach token={token} />
-        {trailing && <span className="absolute inset-y-0 right-7 flex items-center">{trailing}</span>}
-      </FieldShell>
-    )
   return (
-    <FieldShell bound={false} className={cn(fieldCls, 'gap-1.5', className)}>
-      {swatch ?? (
-        <ColorSwatch
-          label={label ? t('inspector.pickLabel', { label: label.toLowerCase() }) : t('inspector.pickColor')}
-          value={value}
-          onCommit={onCommit}
-          {...picker}
-        />
-      )}
-      <input
-        ref={input}
-        aria-label={label}
-        className={cn(
-          'w-full min-w-0 bg-transparent font-mono text-[11px] uppercase text-ink outline-none placeholder:normal-case placeholder:text-ink-faint',
-          trailing && 'group-hover:pr-[42px]',
+    <>
+      <FieldShell
+        bound={!!token}
+        ref={(node) => {
+          field.current = node
+        }}
+        className={cn(fieldCls, 'gap-1.5', className)}
+      >
+        {token ? (
+          <>
+            {swatch}
+            <TokenButton
+              token={token}
+              className="gap-1.5"
+              lead={
+                swatch ? undefined : (
+                  <span
+                    className="size-4 flex-none rounded-tag inset-ring inset-ring-line"
+                    style={{ background: resolved ?? value ?? 'transparent' }}
+                  />
+                )
+              }
+            />
+            <TokenDetach token={token} />
+          </>
+        ) : (
+          <>
+            {swatch ?? (
+              <ColorSwatch
+                label={label ? t('inspector.pickLabel', { label: label.toLowerCase() }) : t('inspector.pickColor')}
+                value={value}
+                onCommit={onCommit}
+                {...picker}
+              />
+            )}
+            <input
+              ref={input}
+              aria-label={label}
+              className={cn(
+                'w-full min-w-0 bg-transparent font-mono text-[11px] uppercase text-ink outline-none placeholder:normal-case placeholder:text-ink-faint',
+                library && 'group-hover:pr-[42px]',
+              )}
+              value={draft}
+              placeholder={placeholder ?? t('inspector.colorNone')}
+              onSelect={selection.onSelect}
+              onChange={(e) => {
+                selection.onChange()
+                setTyped(true)
+                setDraft(e.target.value)
+              }}
+              onBlur={commit}
+              onKeyDown={(e) => {
+                if (mixed && !draft && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
+            />
+            {library && (
+              <span className="absolute inset-y-0 right-7 flex items-center">
+                <button
+                  type="button"
+                  data-token-trigger
+                  aria-haspopup="dialog"
+                  aria-expanded={open}
+                  aria-label={t('inspector.tokenPick')}
+                  title={t('inspector.tokenPick')}
+                  className="grid size-[18px] place-items-center rounded-tag text-ink-faint opacity-0 hover:bg-line hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100"
+                  onClick={() => setOpen(true)}
+                >
+                  <BracesIcon size={11} />
+                </button>
+              </span>
+            )}
+          </>
         )}
-        value={draft}
-        placeholder={placeholder ?? t('inspector.colorNone')}
-        onSelect={selection.onSelect}
-        onChange={(e) => {
-          selection.onChange()
-          setTyped(true)
-          setDraft(e.target.value)
-        }}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (mixed && !draft && (e.key === 'Backspace' || e.key === 'Delete')) setTyped(true)
-          if (e.key === 'Enter') e.currentTarget.blur()
-        }}
-      />
-      {trailing && <span className="absolute inset-y-0 right-7 flex items-center">{trailing}</span>}
-    </FieldShell>
+      </FieldShell>
+      {library && open && (
+        <Popover open onOpenChange={setOpen}>
+          <PopoverAnchor virtualRef={field} />
+          <PopoverContent
+            align="end"
+            aria-label={t('inspector.tokenPick')}
+            onEscapeKeyDown={(e) => e.stopPropagation()}
+            onInteractOutside={(e) => {
+              const trigger = e.target instanceof Element && e.target.closest('[data-token-chip], [data-token-trigger]')
+              if (trigger && field.current?.contains(trigger)) e.preventDefault()
+            }}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault()
+              if (document.activeElement === document.body)
+                field.current?.querySelector<HTMLElement>('[data-token-chip], [data-token-trigger]')?.focus()
+            }}
+          >
+            <ColorPicker
+              {...picker}
+              tokenMenu
+              color={value ?? (fallback ? toHex(fallback) : '#ffffff')}
+              library={{
+                ...library,
+                onPick: (name) => {
+                  library.onPick(name)
+                  setOpen(false)
+                },
+              }}
+              onChange={onCommit}
+            />
+          </PopoverContent>
+        </Popover>
+      )}
+    </>
   )
 }
 
@@ -828,7 +898,9 @@ export function ColorSwatch({
 /** Formats change only the readout. Colors reach the document through the
  * same edit path as the spectrum, with opacity and token binding owned by the caller. */
 export function ColorPicker({
+  actions,
   color,
+  tokenMenu,
   onChange,
   commitOnEnd,
   onPreview,
@@ -839,7 +911,9 @@ export function ColorPicker({
   onAlpha,
   opacity,
 }: Omit<PickerOptions, 'sideOffset'> & {
+  actions?: ReactNode
   color: string
+  tokenMenu?: boolean
   onChange: (hex: string) => void
   hexField?: ReactNode
 }) {
@@ -890,7 +964,7 @@ export function ColorPicker({
         if (!e.metaKey && !e.ctrlKey) e.stopPropagation()
       }}
     >
-      <PickerTools library={library} pick={pick} sample={onChange}>
+      <PickerTools actions={actions} library={library} tokenMenu={tokenMenu} pick={pick} sample={onChange}>
         <HexColorPicker
           className="fill-picker"
           color={shown}

@@ -1,12 +1,14 @@
 import { useState, useMemo, useEffect, useLayoutEffect, useRef, type ReactNode, type CSSProperties } from 'react'
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from './popover'
 import { IconButton } from './icon-button'
-import { Segmented, SegmentedItem } from './segmented'
+import { PanelTab, PanelTabPanel, PanelTabs, PanelTabsRoot } from './panel'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n'
 import { parseColor } from '@/lib/colorModel'
 import { eyeDropper } from '@/lib/eyeDropper'
 import { loadPageColors } from '@/lib/pageColors'
 import {
+  effectiveValue,
   isTokenName,
   nextTokenName,
   normalizeTokenName,
@@ -14,15 +16,30 @@ import {
   sortTokens,
   tokenLabel,
   type DesignToken,
+  type TokenType,
 } from '../../../shared/designTokens'
-import { ArrowLeftIcon, CheckIcon, EyedropperIcon, GridIcon, ListIcon, PlusIcon, SearchIcon } from './icons'
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  EyedropperIcon,
+  GridIcon,
+  ListIcon,
+  PlusIcon,
+  SearchIcon,
+  XIcon,
+  UnlinkIcon,
+} from './icons'
 
-export interface ColorLibrary {
+interface TokenLibrary {
   tokens: readonly DesignToken[]
   theme?: string
   bound?: string
-  literal: string | null
   onPick: (name: string) => void
+}
+
+export interface ColorLibrary extends TokenLibrary {
+  literal: string | null
+  onDetach: () => void
   onCreate: (name: string, value: string) => Promise<void>
 }
 
@@ -51,122 +68,166 @@ export function remember(key: string, value: string) {
 }
 
 export function PickerTools({
+  actions,
   library,
+  tokenMenu,
   children,
   pick,
   sample,
 }: {
+  actions?: ReactNode
   library?: ColorLibrary
+  tokenMenu?: boolean
   children: ReactNode
   pick: (css: string) => void
   sample: (hex: string) => void
 }) {
   const t = useT()
-  const [tab, setTab] = useState('custom')
+  const [tab, setTab] = useState(tokenMenu ? 'libraries' : 'custom')
   const [creating, setCreating] = useState(false)
   const Dropper = eyeDropper()
-  if (creating && library)
+  if (creating && library && !tokenMenu)
     return (
       <>
-        <IconButton aria-label={t('colorPicker.back')} onClick={() => setCreating(false)}>
-          <ArrowLeftIcon size="rail" />
-        </IconButton>
+        <div className="flex items-center gap-1">
+          <IconButton aria-label={t('colorPicker.back')} onClick={() => setCreating(false)}>
+            <ArrowLeftIcon size="rail" />
+          </IconButton>
+          <h3 className="text-body font-medium text-ink">{t('colorPicker.createToken')}</h3>
+        </div>
         <CreateToken key={library.literal} library={library} onDone={() => setCreating(false)} />
       </>
     )
-  return (
+  const toolSize = actions ? 'size-[26px]' : undefined
+  const dropper = Dropper && (
+    <IconButton
+      className={toolSize}
+      aria-label={t('colorPicker.eyedropper')}
+      onClick={() => {
+        void new Dropper()
+          .open()
+          .then(({ sRGBHex }) => sample(sRGBHex))
+          .catch(() => undefined)
+      }}
+    >
+      <EyedropperIcon size="rail" />
+    </IconButton>
+  )
+  const custom = (
     <>
-      {(library || Dropper) && (
-        <div className="flex items-center gap-1">
-          {library && (
-            <Segmented
-              className="flex-1 rounded-row bg-sub"
-              value={tab}
-              onValueChange={setTab}
-              aria-label={t('colorPicker.dialog')}
-            >
-              <SegmentedItem className="px-2 sm:flex-1" value="custom">
-                {t('colorPicker.custom')}
-              </SegmentedItem>
-              <SegmentedItem className="px-2 sm:flex-1" value="libraries">
-                {t('colorPicker.libraries')}
-              </SegmentedItem>
-            </Segmented>
-          )}
-          {Dropper && (
-            <IconButton
-              aria-label={t('colorPicker.eyedropper')}
-              onClick={() => {
-                void new Dropper()
-                  .open()
-                  .then(({ sRGBHex }) => sample(sRGBHex))
-                  .catch(() => undefined)
-              }}
-            >
-              <EyedropperIcon size="rail" />
-            </IconButton>
-          )}
-          {library && (
-            <IconButton aria-label={t('colorPicker.createToken')} onClick={() => setCreating(true)}>
-              <PlusIcon size="rail" />
-            </IconButton>
-          )}
-        </div>
-      )}
-      {library && tab === 'libraries' ? (
-        <LibraryTab library={library} />
-      ) : (
-        <>
-          {children}
-          <Swatches library={library} pick={pick} />
-        </>
-      )}
+      {children}
+      <Swatches library={library} pick={pick} />
     </>
+  )
+  if (!library)
+    return (
+      <>
+        {dropper}
+        {custom}
+      </>
+    )
+  return (
+    <PanelTabsRoot value={tab} onValueChange={setTab} className={cn('min-w-0', !tokenMenu && 'gap-3')}>
+      <div className={cn('flex items-center gap-1', tokenMenu && 'px-2 py-1.5')}>
+        <PanelTabs aria-label={t('colorPicker.dialog')} className="flex-1">
+          <PanelTab value="custom">{t('colorPicker.custom')}</PanelTab>
+          <PanelTab value="libraries">{t('colorPicker.libraries')}</PanelTab>
+        </PanelTabs>
+        {(!tokenMenu || tab === 'custom') && dropper}
+        {tokenMenu ? (
+          <Popover open={creating} onOpenChange={setCreating}>
+            <PopoverTrigger asChild>
+              <IconButton className="size-7" aria-label={t('inspector.tokenCreate')} on={creating}>
+                <PlusIcon size="rail" />
+              </IconButton>
+            </PopoverTrigger>
+            <PopoverContent side="left" align="start" onEscapeKeyDown={(e) => e.stopPropagation()}>
+              <h3 className="p-3 text-body font-medium">{t('colorPicker.createToken')}</h3>
+              <CreateToken key={library.literal} library={library} onDone={() => setCreating(false)} />
+            </PopoverContent>
+          </Popover>
+        ) : (
+          <IconButton className={toolSize} aria-label={t('colorPicker.createToken')} onClick={() => setCreating(true)}>
+            <PlusIcon size="rail" />
+          </IconButton>
+        )}
+        {actions}
+        {tokenMenu && (
+          <PopoverClose asChild>
+            <IconButton className="size-7" aria-label={t('common.close')}>
+              <XIcon size="rail" />
+            </IconButton>
+          </PopoverClose>
+        )}
+      </div>
+      <PanelTabPanel value="custom" className={cn('gap-3', tokenMenu && 'border-t border-line-soft p-3')}>
+        {custom}
+      </PanelTabPanel>
+      <PanelTabPanel value="libraries">
+        <TokenBrowser library={library} className={tokenMenu ? undefined : 'h-[320px]'} />
+        {tokenMenu && library.bound && (
+          <div className="shrink-0 border-t border-line-soft p-1.5">
+            <PopoverClose
+              onClick={library.onDetach}
+              className="flex h-8 w-full items-center gap-2.5 rounded-row px-2 text-body text-ink-soft hover:bg-sub hover:text-ink"
+            >
+              <UnlinkIcon size={14} className="flex-none" />
+              <span className="truncate">{t('inspector.tokenDetach', { name: tokenLabel(library.bound) })}</span>
+            </PopoverClose>
+          </div>
+        )}
+      </PanelTabPanel>
+    </PanelTabsRoot>
   )
 }
 
+const SWATCH_GRID = 'grid h-[66px] grid-cols-8 content-start gap-1.5 overflow-y-auto p-1 [scrollbar-width:none]'
+
 function Swatches({ library, pick }: { library?: ColorLibrary; pick: (css: string) => void }) {
   const t = useT()
-  const [source, setSource] = useState('page')
   const [page, setPage] = useState<string[]>([])
   useEffect(() => loadPageColors(setPage), [])
-  const tokens =
-    source === 'tokens' && library ? sortTokens(library.tokens.filter((token) => token.type === 'color')) : null
-  return (
-    <div className="border-t border-line-soft pt-2">
-      {library ? (
-        <Segmented
-          aria-label={t('colorPicker.swatchSource')}
-          className="w-fit bg-transparent p-0"
-          value={source}
-          onValueChange={setSource}
-        >
-          <SegmentedItem className="px-1.5" value="page">
-            {t('colorPicker.onThisPage')}
-          </SegmentedItem>
-          <SegmentedItem className="px-1.5" value="tokens">
-            {t('colorPicker.tokens')}
-          </SegmentedItem>
-        </Segmented>
-      ) : (
+  const colors = (
+    <div className={SWATCH_GRID}>
+      {page.map((css) => (
+        <SwatchButton key={css} label={css.toUpperCase()} css={css} onClick={() => pick(css)} />
+      ))}
+      {!page.length && <p className="col-span-full text-caption text-ink-faint">{t('colorPicker.noPageColors')}</p>}
+    </div>
+  )
+  if (!library)
+    return (
+      <div className="grid gap-1 border-t border-line-soft pt-2">
         <span className="text-caption text-ink-soft">{t('colorPicker.onThisPage')}</span>
-      )}
-      <div className="grid h-[62px] grid-cols-8 content-start gap-1.5 overflow-y-auto p-1">
-        {tokens && library ? (
-          <TokenSwatches tokens={tokens} library={library} />
-        ) : (
-          page.map((css) => <SwatchButton key={css} label={css.toUpperCase()} css={css} onClick={() => pick(css)} />)
-        )}
-        {!(tokens ?? page).length && (
-          <p className="col-span-full text-caption text-ink-faint">
-            {tokens ? t('colorPicker.noTokens') : t('colorPicker.noPageColors')}
-          </p>
-        )}
+        {colors}
       </div>
+    )
+  return (
+    <PanelTabsRoot defaultValue="page" className="flex-none gap-2 border-t border-line-soft pt-2">
+      <PanelTabs aria-label={t('colorPicker.swatchSource')}>
+        <PanelTab value="page">{t('colorPicker.onThisPage')}</PanelTab>
+        <PanelTab value="tokens">{t('colorPicker.tokens')}</PanelTab>
+      </PanelTabs>
+      <PanelTabPanel value="page">{colors}</PanelTabPanel>
+      <PanelTabPanel value="tokens">
+        <TokenGrid library={library} />
+      </PanelTabPanel>
+    </PanelTabsRoot>
+  )
+}
+
+function TokenGrid({ library }: { library: ColorLibrary }) {
+  const t = useT()
+  const tokens = sortTokens(library.tokens.filter((token) => token.type === 'color'))
+  return (
+    <div className={SWATCH_GRID}>
+      <TokenSwatches tokens={tokens} library={library} />
+      {!tokens.length && <p className="col-span-full text-caption text-ink-faint">{t('colorPicker.noTokens')}</p>}
     </div>
   )
 }
-function TokenSwatches({ tokens, library }: { tokens: DesignToken[]; library: ColorLibrary }) {
+
+function TokenSwatches({ tokens, library }: { tokens: DesignToken[]; library: TokenLibrary }) {
   return tokens.map((token) => (
     <SwatchButton
       key={token.name}
@@ -225,98 +286,132 @@ function groupTokens(tokens: readonly DesignToken[]): { group: string; tokens: D
     .map(([group, list]) => ({ group, tokens: list }))
 }
 
-function LibraryTab({ library }: { library: ColorLibrary }) {
+const COLOR_TYPES = ['color'] as const
+
+export function TokenBrowser({
+  library,
+  types = COLOR_TYPES,
+  emptyMessage,
+  className,
+}: {
+  library: TokenLibrary
+  types?: readonly TokenType[]
+  emptyMessage?: string
+  className?: string
+}) {
   const t = useT()
   const [query, setQuery] = useState('')
-  const [view, setView] = useState<'list' | 'grid'>(() => stored(VIEW_KEY, ['list', 'grid'] as const, 'list'))
-  const colors = useMemo(() => sortTokens(library.tokens.filter((token) => token.type === 'color')), [library.tokens])
+  const [view, setView] = useState(() => stored(VIEW_KEY, ['list', 'grid'] as const, 'list'))
+  const colors = types.length === 1 && types[0] === 'color'
+  const grid = colors && view === 'grid'
+  const options = useMemo(
+    () => sortTokens(library.tokens.filter((token) => types.includes(token.type))),
+    [library.tokens, types],
+  )
+  const results = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const list = results.current
+    if (!list) return
+    const selected = list.querySelector<HTMLElement>('[aria-selected="true"], [aria-pressed="true"]')
+    list.scrollTop = selected && !query ? selected.offsetTop - (list.clientHeight - selected.offsetHeight) / 2 : 0
+  }, [library.bound, grid, query])
+
+  if (!options.length)
+    return <p className="p-3 text-label text-ink-soft">{emptyMessage ?? t('colorPicker.noTokens')}</p>
+
   const q = query.trim().toLowerCase()
-  const matching = q ? colors.filter((token) => tokenLabel(token.name).toLowerCase().includes(q)) : colors
-  const groups = groupTokens(matching)
-  const swatch = (token: DesignToken) => resolveToken(library.tokens, token.name, library.theme) ?? 'transparent'
-  const pickView = (next: 'list' | 'grid') => {
+  const matching = q
+    ? options.filter(
+        (token) =>
+          token.name.toLowerCase().includes(q) || effectiveValue(token, library.theme).toLowerCase().includes(q),
+      )
+    : options
+  const groups = colors ? groupTokens(matching) : [{ group: '', tokens: matching }]
+  const toggleView = () => {
+    const next = grid ? 'list' : 'grid'
     setView(next)
     remember(VIEW_KEY, next)
   }
   return (
-    <div className="flex flex-col">
-      <div className="flex items-center gap-1 px-2 pt-2">
-        <label className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-[7px] bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
-          <SearchIcon size={12} className="flex-none text-ink-faint" />
+    <div className="flex min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-y border-line-soft px-3 py-1.5">
+        <label className="flex h-7 min-w-0 flex-1 items-center gap-2 text-ink-soft focus-within:text-ink">
+          <SearchIcon size={14} className="flex-none" />
           <input
             aria-label={t('colorPicker.search')}
             placeholder={t('colorPicker.search')}
-            className="w-full min-w-0 bg-transparent text-label text-ink outline-none placeholder:text-ink-faint"
+            className="w-full min-w-0 bg-transparent text-body text-ink outline-none placeholder:text-ink-faint"
             value={query}
             autoFocus
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <IconButton
-          className="size-7"
-          aria-label={t('colorPicker.listView')}
-          on={view === 'list'}
-          aria-pressed={view === 'list'}
-          onClick={() => pickView('list')}
-        >
-          <ListIcon size="rail" />
-        </IconButton>
-        <IconButton
-          className="size-7"
-          aria-label={t('colorPicker.gridView')}
-          on={view === 'grid'}
-          aria-pressed={view === 'grid'}
-          onClick={() => pickView('grid')}
-        >
-          <GridIcon size="rail" />
-        </IconButton>
+        {colors && (
+          <IconButton
+            className="-mr-1 size-7"
+            aria-label={grid ? t('colorPicker.listView') : t('colorPicker.gridView')}
+            onClick={toggleView}
+          >
+            {grid ? <ListIcon size="rail" /> : <GridIcon size="rail" />}
+          </IconButton>
+        )}
       </div>
-      <div className="h-[320px] overflow-y-auto px-2 pt-1 pb-2">
-        {colors.length === 0 ? (
-          <p className="px-1 pt-3 text-caption text-ink-faint">{t('colorPicker.noTokens')}</p>
-        ) : matching.length === 0 ? (
-          <p className="px-1 pt-3 text-caption text-ink-faint">{t('colorPicker.noMatch', { query })}</p>
+      <div
+        ref={results}
+        role={grid ? 'group' : 'listbox'}
+        aria-label={t('inspector.tokenPick')}
+        className={cn('relative max-h-[320px] overflow-y-auto py-1.5', className)}
+      >
+        {!matching.length ? (
+          <p className="break-words px-3 py-2 text-label text-ink-soft">{t('colorPicker.noMatch', { query })}</p>
         ) : (
           groups.map(({ group, tokens }) => (
-            <section key={group || '-'} role="group" aria-label={group || t('colorPicker.ungrouped')} className="pt-2">
-              <h4 className="px-1 pb-1 text-caption text-ink-faint">{group || t('colorPicker.ungrouped')}</h4>
-              {view === 'grid' ? (
-                <div className="grid grid-cols-8 gap-1.5 px-1">
+            <section key={group} role="group" aria-label={group || t('colorPicker.ungrouped')}>
+              {group && <h4 className="px-3 py-1.5 text-caption font-medium text-ink-soft">{group}</h4>}
+              {grid ? (
+                <div className="grid grid-cols-8 gap-1.5 px-3 py-1.5">
                   <TokenSwatches tokens={tokens} library={library} />
                 </div>
               ) : (
-                <div className="flex flex-col">
-                  {tokens.map((token) => {
-                    const bound = library.bound === token.name
-                    return (
-                      <button
-                        key={token.name}
-                        type="button"
-                        aria-pressed={bound}
-                        onClick={() => library.onPick(token.name)}
-                        className={cn(
-                          'flex h-7 items-center gap-2 rounded-[7px] px-1.5 text-left hover:bg-sub',
-                          bound && 'bg-sub',
-                        )}
-                      >
-                        <span
-                          className="relative size-4 flex-none overflow-hidden rounded-[4px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.1)]"
-                          style={CHECKER}
-                        >
-                          <span className="absolute inset-0" style={{ background: swatch(token) }} />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-label text-ink">{tokenLabel(token.name)}</span>
-                        {bound && <CheckIcon size={12} className="flex-none text-ink" />}
-                      </button>
-                    )
-                  })}
-                </div>
+                tokens.map((token) => <TokenRow key={token.name} token={token} library={library} />)
               )}
             </section>
           ))
         )}
       </div>
     </div>
+  )
+}
+
+function TokenRow({ token, library }: { token: DesignToken; library: TokenLibrary }) {
+  const selected = library.bound === token.name
+  const value = effectiveValue(token, library.theme)
+  const label = tokenLabel(token.name)
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-label={label}
+      aria-description={value}
+      aria-selected={selected}
+      title={`${label} · ${value}`}
+      onClick={() => library.onPick(token.name)}
+      className="flex h-9 w-full items-center gap-2.5 px-3 text-left text-body text-ink outline-none hover:bg-sub focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset aria-selected:bg-brand/15"
+    >
+      {token.type === 'color' && (
+        <span className="size-[18px] flex-none overflow-hidden rounded-tag inset-ring inset-ring-line" style={CHECKER}>
+          <span
+            className="block size-full"
+            style={{ backgroundColor: resolveToken(library.tokens, token.name, library.theme) ?? 'transparent' }}
+          />
+        </span>
+      )}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="max-w-[40%] truncate font-mono text-caption text-ink-soft">
+        {token.type === 'fontFamily' ? value.split(',')[0]!.trim() : value}
+      </span>
+      <span className="grid w-3.5 flex-none place-items-center">{selected && <CheckIcon size={14} />}</span>
+    </button>
   )
 }
 
@@ -337,7 +432,7 @@ function CreateToken({ library, onDone }: { library: ColorLibrary; onDone: () =>
   const ready = isTokenName(typed) && CSS.supports('color', value) && parseColor(value) !== null && !busy
   return (
     <form
-      className="flex flex-col gap-2 p-3"
+      className="flex flex-col gap-2 px-3 pb-3"
       onSubmit={(e) => {
         e.preventDefault()
         if (!ready) return

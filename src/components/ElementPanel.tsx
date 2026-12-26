@@ -62,21 +62,19 @@ import { useCanvasFonts } from '../lib/customFonts'
 import { DEVICE_FONTS } from '../lib/deviceFonts'
 import {
   aliasOf,
-  effectiveValue,
   frameTheme,
   isTokenName,
   nextTokenName,
   normalizeTokenName,
   resolveToken,
-  sortTokens,
   tokenLabel,
   type DesignToken,
   type TokenType,
 } from '../../shared/designTokens'
-import { TOKEN_TYPE_LABEL, TokenSwatch } from './TokensPanel'
+import { TOKEN_TYPE_LABEL } from './TokensPanel'
 import { api } from '../lib/api'
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './ui/popover'
-import { BracesIcon, CheckIcon, PlusIcon } from './ui/icons'
+import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from './ui/popover'
+import { BracesIcon, PlusIcon, XIcon } from './ui/icons'
 import type { FieldToken } from './ui/property-field'
 import {
   AlignCenterIcon,
@@ -120,7 +118,8 @@ import {
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { LayerExportSection } from './LayerExportSection'
 import { BackgroundFill } from './fill/BackgroundFill'
-import type { ColorLibrary } from './ui/picker-tools'
+import { TokenBrowser, type ColorLibrary } from './ui/picker-tools'
+import { IconButton } from './ui/icon-button'
 import { StopOpacity } from './fill/GradientEditor'
 import { paint as stopPaint, stopColor, withPaintAlpha, type Stop } from './fill/gradient'
 
@@ -589,7 +588,6 @@ function fieldToken(
   return {
     name: tokenLabel(token.name),
     value,
-    ...(token.type === 'color' ? { swatch: value ?? effectiveValue(token, theme) } : {}),
     ...actions,
   }
 }
@@ -607,6 +605,7 @@ function colorLibrary(
   bound: string | undefined,
   literal: string | null,
   onPick: (name: string) => void,
+  onDetach: () => void,
 ): ColorLibrary {
   return {
     tokens,
@@ -614,12 +613,18 @@ function colorLibrary(
     bound,
     literal,
     onPick,
+    onDetach,
     onCreate: (name, value) => createFieldToken(frame.canvasId, name, 'color', value),
   }
 }
 function stopLibrary(frame: Frame, tokens: readonly DesignToken[], stop: Stop, edit: (patch: Partial<Stop>) => void) {
-  return colorLibrary(frame, tokens, stop.token, stopPaint(stop, true), (token) =>
-    edit({ token, overrideAlpha: stop.alpha !== 1 }),
+  return colorLibrary(
+    frame,
+    tokens,
+    stop.token && tokens.some((token) => token.name === stop.token) ? stop.token : undefined,
+    stopPaint(stop, true),
+    (token) => edit({ token, overrideAlpha: stop.alpha !== 1 }),
+    () => edit({ token: undefined, overrideAlpha: false }),
   )
 }
 
@@ -673,7 +678,6 @@ function TokenMenu({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const type = types[0]!
-  const options = sortTokens(tokens.filter((token) => types.includes(token.type)))
   const typed = normalizeTokenName(name)
   const canCreate = isTokenName(typed) && value.trim() !== '' && !busy
 
@@ -704,7 +708,6 @@ function TokenMenu({
     }
   }
 
-  const swatch = type === 'color' && /^(#|rgb|hsl|oklch|oklab|color\()/i.test(value.trim())
   return (
     <Popover
       open={open}
@@ -733,7 +736,8 @@ function TokenMenu({
       {open && <PopoverAnchor virtualRef={fieldEdge} />}
       <PopoverContent
         align="end"
-        className="w-[220px] p-1.5"
+        aria-label={t('inspector.tokenPick')}
+        className="flex flex-col"
         /* a press on the field's own token name is that name's click, which keeps the list open */
         onInteractOutside={(e) => {
           const chip = e.target instanceof Element ? e.target.closest('[data-token-chip]') : null
@@ -753,24 +757,29 @@ function TokenMenu({
           chip.focus()
         }}
       >
-        <div className="flex h-6 items-center justify-between pr-1 pl-2">
-          <span className="text-caption text-ink-faint">{t('inspector.tokenHeading')}</span>
+        <div className="flex shrink-0 items-center gap-1 py-1.5 pr-2 pl-3">
+          <h3 className="flex-1 text-body font-medium">{t('colorPicker.tokens')}</h3>
           {literal !== null && (
             <Popover open={creating} onOpenChange={(next) => (next ? startCreating() : setCreating(false))}>
               <PopoverTrigger asChild>
-                <Pressable
-                  layout="inline"
-                  focus="ring"
+                <IconButton
+                  className="size-7"
                   aria-label={t('inspector.tokenCreate')}
                   title={t('inspector.tokenCreate')}
-                  className="grid size-5 place-items-center rounded-tag text-ink-faint hover:bg-paper-deep hover:text-ink data-[state=open]:bg-paper-deep data-[state=open]:text-ink"
+                  on={creating}
                 >
-                  <PlusIcon size={12} />
-                </Pressable>
+                  <PlusIcon size="rail" />
+                </IconButton>
               </PopoverTrigger>
               {/* beside the list, Figma's "create variable" sheet; a nested
                   popover so it stays inside the viewport like the list does */}
-              <PopoverContent side="left" align="start" sideOffset={14} className="w-[220px] p-2.5">
+              <PopoverContent
+                side="left"
+                align="start"
+                sideOffset={14}
+                className="p-3"
+                onEscapeKeyDown={(e) => e.stopPropagation()}
+              >
                 <form
                   className="flex flex-col gap-2"
                   onSubmit={(e) => {
@@ -778,9 +787,9 @@ function TokenMenu({
                     void create()
                   }}
                 >
-                  <span className="px-0.5 text-caption text-ink-faint">
+                  <h3 className="pb-1 text-body font-medium">
                     {t('inspector.tokenNewTitle', { type: t(TOKEN_TYPE_LABEL[type]).toLowerCase() })}
-                  </span>
+                  </h3>
                   <label className="flex h-7 items-center gap-1.5 rounded-row bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
                     <span className="w-10 flex-none text-micro text-ink-faint">{t('inspector.tokenName')}</span>
                     <Input
@@ -796,9 +805,6 @@ function TokenMenu({
                   </label>
                   <label className="flex h-7 items-center gap-1.5 rounded-row bg-sub px-2 focus-within:bg-surface focus-within:shadow-elevation-1-focus">
                     <span className="w-10 flex-none text-micro text-ink-faint">{t('inspector.tokenValue')}</span>
-                    {swatch && (
-                      <span className="size-3 flex-none rounded-tag border border-line" style={{ background: value }} />
-                    )}
                     <Input
                       variant="bare"
                       inputSize="auto"
@@ -822,58 +828,36 @@ function TokenMenu({
               </PopoverContent>
             </Popover>
           )}
+          <PopoverClose asChild>
+            <IconButton className="size-7" aria-label={t('common.close')}>
+              <XIcon size="rail" />
+            </IconButton>
+          </PopoverClose>
         </div>
-        {options.length === 0 ? (
-          <p className="px-2 py-1.5 text-caption text-ink-faint">
-            {literal === null ? t('inspector.tokenNone') : t('inspector.tokenNoneCreate')}
-          </p>
-        ) : (
-          <div
-            role="listbox"
-            aria-label={t('inspector.tokenPick')}
-            className="flex max-h-[220px] flex-col overflow-y-auto"
-          >
-            {options.map((token) => (
-              <Pressable
-                key={token.name}
-                role="option"
-                aria-selected={token.name === bound?.name}
-                className="flex h-7 items-center gap-2 rounded-row px-2 hover:bg-sub aria-selected:bg-sub"
-                onClick={() => {
-                  onPick(token.name)
-                  close()
-                }}
-              >
-                {/* only a color has a swatch to show: an empty square reads as a broken one */}
-                {token.type === 'color' && <TokenSwatch token={token} tokens={tokens} size={12} theme={theme} />}
-                <span className="min-w-0 flex-1 truncate font-mono text-caption text-ink">
-                  {tokenLabel(token.name)}
-                </span>
-                <span className="max-w-[40%] flex-none truncate font-mono text-micro text-ink-faint">
-                  {/* a font stack by its first family: the fallbacks after it are much the same */}
-                  {token.type === 'fontFamily'
-                    ? effectiveValue(token, theme).split(',')[0]!.trim()
-                    : effectiveValue(token, theme)}
-                </span>
-                {/* every row keeps the tick's room, so the values line up whichever is ticked */}
-                <span className="grid w-3 flex-none place-items-center">
-                  {token.name === bound?.name && <CheckIcon size={12} className="text-ink" />}
-                </span>
-              </Pressable>
-            ))}
-          </div>
-        )}
+        <TokenBrowser
+          types={types}
+          library={{
+            tokens,
+            theme,
+            bound: bound?.name,
+            onPick: (name) => {
+              onPick(name)
+              close()
+            },
+          }}
+          emptyMessage={literal === null ? t('inspector.tokenNone') : t('inspector.tokenNoneCreate')}
+        />
         {bound && (
-          <div className="mt-1 border-t border-line-soft pt-1">
+          <div className="shrink-0 border-t border-line-soft p-1.5">
             <Pressable
-              className="flex h-7 w-full items-center gap-2 rounded-row px-2 text-caption text-ink-soft hover:bg-sub hover:text-ink"
+              className="flex h-8 items-center gap-2.5 rounded-row px-2 text-body text-ink-soft hover:bg-sub hover:text-ink"
               onClick={() => {
                 onDetach()
                 close()
               }}
             >
-              <UnlinkIcon size={12} className="flex-none" />
-              {t('inspector.tokenDetach', { name: tokenLabel(bound.name) })}
+              <UnlinkIcon size={14} className="flex-none" />
+              <span className="truncate">{t('inspector.tokenDetach', { name: tokenLabel(bound.name) })}</span>
             </Pressable>
           </div>
         )}
@@ -906,7 +890,7 @@ function useTokenFields<T extends PaintInfo>(
   /* the property whose token menu is open: its button or the bound token's name opens it */
   const [picking, setPicking] = useState<string | null>(null)
   const detach = (property: string, literal: (info: T) => string | null) => () =>
-    apply((el) => ({ [property]: literal(el) }))
+    apply((el) => ({ [property]: property === 'fill' && el.vector ? el.vector.fill : literal(el) }))
   const chip = (property: string, literal: (info: T) => string | null) =>
     fieldToken(bound(property), tokens, theme, {
       onDetach: detach(property, literal),
@@ -934,8 +918,13 @@ function useTokenFields<T extends PaintInfo>(
     />
   )
   const colors = (property: string, literal: (info: T) => string | null, extra: StylePatch = {}) =>
-    colorLibrary(frame, tokens, bound(property)?.name, commonValue(selection, literal), (name) =>
-      apply(() => ({ [property]: `var(${name})`, ...extra })),
+    colorLibrary(
+      frame,
+      tokens,
+      bound(property)?.name,
+      commonValue(selection, literal),
+      (name) => apply(() => ({ [property]: `var(${name})`, ...extra })),
+      detach(property, literal),
     )
   return { chip, menu, colors, tokens }
 }
@@ -972,42 +961,21 @@ function StopColor({
 }) {
   const t = useT()
   const tokens = useStore((state) => state.canvas?.tokens ?? NO_TOKENS)
-  const theme = frameTheme(frame.html) ?? undefined
-  const bound = tokens.find((token) => token.name === stop.token)
-  const [open, setOpen] = useState(false)
-  const detach = () => edit({ token: undefined, overrideAlpha: false })
   return (
     <ColorField
       swatch={swatch}
       label={swatch ? t('inspector.fillColor') : t('inspector.stopColor')}
       picker={{
         commitOnEnd,
-        library: swatch ? undefined : stopLibrary(frame, tokens, stop, edit),
+        library: stopLibrary(frame, tokens, stop, edit),
         alpha: stop.alpha,
-        onAlpha: (alpha) => edit({ alpha, overrideAlpha: true }),
+        onAlpha: (alpha) => edit({ alpha, token: undefined, overrideAlpha: true }),
         onPaint: (color, alpha) => edit({ color, alpha, token: undefined, literal: undefined, overrideAlpha: false }),
         sideOffset: 85,
-        opacity: <StopOpacity stop={stop} edit={edit} />,
+        opacity: <StopOpacity stop={stop} edit={(patch) => edit({ ...patch, token: undefined })} />,
       }}
       value={stop.color}
-      className={
-        bound ? '[&>span:last-child]:pointer-events-none' : '[&>span:last-child]:right-1 [&>input]:group-hover:pr-4'
-      }
-      token={fieldToken(bound, tokens, theme, { onPick: () => setOpen(true), onDetach: detach, picking: open })}
-      trailing={
-        <TokenMenu
-          canvasId={frame.canvasId}
-          types={['color']}
-          tokens={tokens}
-          theme={theme}
-          literal={stopPaint(stop, true)}
-          bound={bound}
-          open={open}
-          onOpenChange={setOpen}
-          onPick={(token) => edit({ token, overrideAlpha: stop.alpha !== 1 })}
-          onDetach={detach}
-        />
-      }
+      className="[&>span:last-child]:right-1 [&>input]:group-hover:pr-4"
       onCommit={(color) =>
         edit(color ? { color, literal: undefined, token: undefined } : { alpha: 0, overrideAlpha: true })
       }
@@ -1053,7 +1021,7 @@ export function FillSection({
     if (el.vector && el.vector.fillOpacity !== 1) return withPaintAlpha(fillColor, fillAlpha)
     return fillAlpha < 1 ? fillColor : (fill ?? fillColor)
   }
-  const { chip, menu, colors, tokens } = useTokenFields(frame, selection, editPaint)
+  const { colors, tokens } = useTokenFields(frame, selection, editPaint)
   const setFillAlpha = (a: number) =>
     editPaint((item) => {
       const { fill, fillColor } = fillOf(item)
@@ -1076,17 +1044,6 @@ export function FillSection({
         value={shown || null}
         mixed={shown === null}
         placeholder={shown === null ? t('inspector.mixed') : undefined}
-        token={samePaint ? chip(paint.fill, fillLiteral) : undefined}
-        trailing={
-          samePaint &&
-          menu(
-            paint.fill,
-            ['color'],
-            fillLiteral,
-            /* a token carries its own alpha: a vector's earlier fill-opacity goes */
-            info.vector ? { 'fill-opacity': '1' } : {},
-          )
-        }
         onCommit={(v) =>
           editPaint((item) => {
             const { fill, fillAlpha } = fillOf(item)
@@ -1715,8 +1672,6 @@ function DesignTab({
               value={sharedStroke || null}
               mixed={sharedStroke === null}
               placeholder={sharedStroke === null ? t('inspector.mixed') : undefined}
-              token={sameStroke ? chip(paint.stroke, strokeLiteral) : undefined}
-              trailing={sameStroke && menu(paint.stroke, ['color'], strokeLiteral, strokeOn)}
               onCommit={(v) =>
                 apply((el): StylePatch =>
                   el.vector
@@ -1823,8 +1778,6 @@ function DesignTab({
               }}
               mixed={multiple && textMixed('color')}
               placeholder={t('inspector.mixed')}
-              token={chip('color', textLiteral)}
-              trailing={menu('color', ['color'], textLiteral)}
               onCommit={(v) => apply((el) => ({ color: replaceRgb(v, el.color) }))}
             />
           </PropertyRow>

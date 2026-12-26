@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '../ui/button'
 import { ArrowLeftIcon, ArrowRightIcon, MinusIcon, PlusIcon, RotationIcon, HistoryIcon } from '../ui/icons'
 import { Pressable } from '../ui/pressable'
-import { NumberField, SelectField } from '../ui/property-field'
+import { NumberField } from '../ui/property-field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { gradientCss, insertStop, type Gradient, type Stop } from './gradient'
 import { percent, useFillGesture } from './useFillGesture'
@@ -25,13 +25,42 @@ export function StopOpacity({ stop, edit }: { stop: Stop; edit: (patch: Partial<
   )
 }
 
+function GradientSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: { value: string; label: string }[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger aria-label={label} size="field" className="flex-1 shadow-none! hover:shadow-none!">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="start" onEscapeKeyDown={(e) => e.stopPropagation()}>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 export function GradientEditor({
+  actions,
   gradient,
   selected,
   select,
   change,
   renderColor,
 }: {
+  actions: ReactNode
   gradient: Gradient
   selected: number
   select: (index: number) => void
@@ -81,28 +110,21 @@ export function GradientEditor({
     focus(next)
     change({ stops: stops.filter((_, i) => i !== index) })
   }
-  const modes = { linear: t('inspector.linear'), radial: t('inspector.radial'), conic: t('inspector.angular') }
   return (
     <>
       <div className="flex items-center gap-1.5">
-        <Select value={type} onValueChange={(value) => change({ type: value as Gradient['type'], circle: true })}>
-          <SelectTrigger
-            aria-label={t('inspector.gradientType')}
-            size="field"
-            className="min-w-0 flex-1 shadow-none! hover:shadow-none!"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start" onEscapeKeyDown={(e) => e.stopPropagation()}>
-            {Object.entries(modes).map(([key, label]) => (
-              <SelectItem key={key} value={key}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <GradientSelect
+          label={t('inspector.gradientType')}
+          value={type}
+          options={[
+            { value: 'linear', label: t('inspector.linear') },
+            { value: 'radial', label: t('inspector.radial') },
+            { value: 'conic', label: t('inspector.angular') },
+          ]}
+          onChange={(value) => change({ type: value as Gradient['type'], circle: true })}
+        />
         {type === 'radial' ? (
-          <SelectField
+          <GradientSelect
             label={t('colorPicker.radialShape')}
             value={g.circle ? 'circle' : 'ellipse'}
             options={[
@@ -144,6 +166,7 @@ export function GradientEditor({
             <ArrowLeftIcon size="rail" />
           </span>
         </Button>
+        {actions}
       </div>
       <div className="mt-2 grid grid-cols-[1fr_84px] gap-2.5">
         <div

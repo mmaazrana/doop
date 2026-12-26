@@ -654,6 +654,27 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await expect.poll(() => saved.html).toContain('rgba(18, 52, 86, 0.75)')
   })
 
+  it('keeps SVG fill opacity separate when detaching a color token', async () => {
+    const frame = await seedPanel(
+      '<body style="--brand:#ef446c"><svg id="icon" width="120" height="80"><rect width="120" height="80" style="fill:var(--brand);fill-opacity:0.5"/></svg></body>',
+      '#icon',
+    )
+    await page.evaluate(() =>
+      (window as unknown as TokensWindow).elementPanelHarness.tokens([
+        { name: '--brand', type: 'color', value: '#ef446c', order: 0, updatedAt: 0, updatedBy: 'Tester' },
+      ]),
+    )
+    await page.locator('[data-token-chip]').click()
+    await page.locator('[data-slot="popover-content"] ::-p-text(Detach from brand)').click()
+    await expect.poll(() => saved.html).not.toContain('var(--brand)')
+    expect(
+      await frame.$eval('rect', (el) => {
+        const style = getComputedStyle(el)
+        return [style.fill, style.fillOpacity]
+      }),
+    ).toEqual(['rgb(239, 68, 108)', '0.5'])
+  })
+
   it('shows a full fill opacity and a two-digit stroke width without clipping them', async () => {
     await seedPanel(
       '<body><svg id="pen" data-doop-drawing="path" viewBox="0 0 120 80" style="display:block;width:120px;height:80px">' +
@@ -1457,7 +1478,11 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Width')
 
     await page.click('[data-token-chip]')
-    await page.click(`${options}:nth-child(2)`)
+    await page.type('input[aria-label="Search tokens"]', '24px')
+    expect(await page.$$eval(options, (rows) => rows.map((row) => row.textContent))).toEqual([
+      expect.stringContaining('size-xl'),
+    ])
+    await page.click(options)
     await frame.waitForFunction(
       () => (document.querySelector('#bound') as HTMLElement).style.fontSize === 'var(--size-xl)',
     )
@@ -2062,7 +2087,12 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     const frame = await seedScrubTarget()
     await page.click('label:has(input[aria-label="Corner radius"]) button[aria-label="Use a token"]')
     await page.click('[data-slot="popover-content"] button[aria-label="Create a token from this value"]')
-    const name = await page.waitForSelector('[data-slot="popover-content"] input[aria-label="New token name"]')
+    const newName = 'input[aria-label="New token name"]'
+    await page.waitForSelector(newName)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector(newName, { hidden: true })
+    await page.click('[data-slot="popover-content"] button[aria-label="Create a token from this value"]')
+    const name = await page.waitForSelector(newName)
     /* the field's value is what the token is made from, and it can be edited first */
     expect(
       await page.$eval(
