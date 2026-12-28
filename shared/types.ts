@@ -530,7 +530,6 @@ export interface AgentTask {
   attachments?: string[]
   /** index into pipeline of the stage that is queued or running right now */
   stage?: number
-  /** The frames or elements selected when this card was queued. */
   scope?: CardScope
   /** structured board cards the resident runner dispatches on, instead of
    *  handing the title to the chat agent. Absent on prompt cards. */
@@ -548,9 +547,11 @@ export interface CardTarget {
 }
 
 /** The primary target stays at the top level for saved cards and older clients. */
-export interface CardScope extends CardTarget {
+export interface FrameCardScope extends CardTarget {
   additionalTargets?: CardTarget[]
 }
+
+export type CardScope = FrameCardScope | SectionTarget
 
 export type RepoCardKind = 'sketch' | 'design-system'
 
