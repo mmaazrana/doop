@@ -60,6 +60,7 @@ const standIn: Persist = {
   restFramesThrough: nothing,
   viewAssetsThrough: nothing,
   saveFrame: nothing,
+  saveFramePositions: nothing,
   saveFrameNow: written,
   saveFramePage: nothing,
   deleteFrame: nothing,

@@ -6,6 +6,8 @@ export {
   createCanvasPage,
   setFlowStart,
   setPageBackground,
+  setSections,
+  saveSectionHandoff,
   setGuide,
   setPrintColors,
   deleteGuide,
@@ -177,6 +179,7 @@ export {
 export {
   createFrame,
   updateFrame,
+  moveFrames,
   restackFrames,
   setFrameApproval,
   setFrameStatus,

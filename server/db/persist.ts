@@ -1,3 +1,4 @@
+import { readPage } from '../actorSections.ts'
 import { awaited, swallow, stopRetryDelays, writeCounts, waitForWrites } from './writes/lifecycle.ts'
 import { componentCount, componentWritePending, pendingComponentWrites } from './writes/componentQueue.ts'
 import { forgetRevisionsFiled, noteStored } from './writes/componentRows.ts'
@@ -27,7 +28,7 @@ import { pendingActorRevoke } from '../accessReads.ts'
 import { fileActorOutline } from '../actorBackend.ts'
 import { noteActorCanvases } from '../actorFrames.ts'
 import { backendNamed, backendOf } from '../canvasBackend.ts'
-import { committing, forgetOwed, inCanvasOrder } from '../commitQueue.ts'
+import { committing, forgetOwed, inCanvasOrder, lastCommit } from '../commitQueue.ts'
 import * as t from './schema.ts'
 import { AGENT_ROLES, isJobWorker, roleByAgentName } from '../../shared/agents.ts'
 import { isCommunityCategory } from '../../shared/types.ts'
@@ -521,6 +522,37 @@ export const { saveFrameNow, frameWritePending, frameWriteBusy, retryFrameWrite 
 /** Save the frame's row, and its HTML where that is kept here. `immediate` skips the debounce. */
 export function saveFrame(f: Frame, immediate = false) {
   frameQueue.queueFrameRow(f, immediate)
+}
+
+export function saveFramePositions(rows: RowBatch, canvasId: string, moved: readonly Frame[]) {
+  if (!moved.length) return
+  const values = sql.join(
+    moved.map(
+      ({ id, x, y, updatedAt }) =>
+        sql`(${id}::text, ${x}::double precision, ${y}::double precision, ${updatedAt}::bigint)`,
+    ),
+    sql`, `,
+  )
+  const ids = moved.map((frame) => frame.id)
+  rows.inSteps(
+    async (tx) => {
+      // A debounced save can land a newer version while the move waits for an earlier commit.
+      const stored = await tx.execute(sql`
+        with moved(id, x, y, version) as (values ${values}),
+        placed as (
+          update frames f set x = moved.x, y = moved.y from moved
+          where f.canvas_id = ${canvasId} and f.id = moved.id and f.updated_at <= moved.version
+          returning f.id
+        )
+        select id from placed
+        union all
+        select f.id from frames f join moved on f.id = moved.id
+        where f.canvas_id = ${canvasId} and f.updated_at > moved.version
+      `)
+      if (stored.rows.length !== ids.length) throw new Error('Could not store every frame in the section')
+    },
+    (write) => frameQueue.inPlacementOrder(ids, write, lastCommit(canvasId)),
+  )
 }
 
 /** Move a frame to another page without touching its html, for a frame
@@ -1436,7 +1468,7 @@ export async function readCanvas(canvasId: string): Promise<Canvas | undefined> 
   const canvas: Canvas = {
     id: c.id,
     name: c.name,
-    pages: c.pages ?? undefined,
+    pages: c.pages?.map(readPage),
     ...(c.guides?.length ? { guides: c.guides } : {}),
     ...(c.printColors?.length ? { printColors: c.printColors } : {}),
     ...(c.tokenThemes?.length ? { tokenThemes: c.tokenThemes } : {}),

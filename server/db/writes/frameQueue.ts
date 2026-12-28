@@ -29,8 +29,21 @@ export function createFrameQueue(writeFrameRow: FrameWriter) {
    copy, or reload the stored row over a newer one still being written. */
   const dirtyFrames = new Map<string, symbol>()
 
-  /** writes of a frame on their way to the database, counted */
-  const writesInFlight = new Map<string, number>()
+  const writesInFlight = new Map<string, Set<Promise<void>>>()
+  const placements = new Map<string, Promise<unknown>>()
+
+  function inPlacementOrder(ids: string[], write: () => Promise<void>, settled: Promise<boolean> | undefined) {
+    const pending = ids.flatMap((id) => [...(writesInFlight.get(id) ?? [])])
+    const done = Promise.allSettled(pending).then(write)
+    // The move still rejects. A waiting save reads the live frame only after its position is restored.
+    const ready = done
+      .catch(() => settled)
+      .finally(() => {
+        for (const id of ids) if (placements.get(id) === ready) placements.delete(id)
+      })
+    for (const id of ids) placements.set(id, ready)
+    return done
+  }
 
   function markDirty(frameId: string) {
     dirtyFrames.set(frameId, Symbol())
@@ -66,17 +79,26 @@ export function createFrameQueue(writeFrameRow: FrameWriter) {
   }
 
   async function writeFrame(f: Frame, mustLand = false) {
-    writesInFlight.set(f.id, (writesInFlight.get(f.id) ?? 0) + 1)
+    const saves = savesOf(f.id)
+    const generation = saves.generation()
+    for (let pending = placements.get(f.id); pending; pending = placements.get(f.id)) {
+      await pending
+      const latest = saves.generation()
+      if (!latest || (!mustLand && latest !== generation)) return
+    }
+    const active = writesInFlight.get(f.id) ?? new Set<Promise<void>>()
+    writesInFlight.set(f.id, active)
+    const write = writeFrameRow(f, mustLand, saves)
+    active.add(write)
     try {
-      await writeFrameRow(f, mustLand, savesOf(f.id))
+      await write
     } catch (error) {
       /* not given up: the frame stays dirty, and the idle sweep writes it again (retryFrameWrite) */
       noteFailedWrite('frames', false)
       throw error
     } finally {
-      const left = (writesInFlight.get(f.id) ?? 1) - 1
-      if (left > 0) writesInFlight.set(f.id, left)
-      else writesInFlight.delete(f.id)
+      active.delete(write)
+      if (!active.size) writesInFlight.delete(f.id)
     }
   }
 
@@ -121,6 +143,7 @@ export function createFrameQueue(writeFrameRow: FrameWriter) {
   return {
     saveFrameNow,
     queueFrameRow,
+    inPlacementOrder,
     writeFrame,
     frameWritePending,
     retryFrameWrite,

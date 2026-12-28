@@ -15,7 +15,9 @@ vi.mock('../server/db/index.ts', async () => {
 
 const { RowBatch } = await import('../server/db/writes/rowBatch.ts')
 const { db } = await import('../server/db/index.ts')
-const { listGuidelineVersions, saveGuidelineVersion } = await import('../server/db/persist.ts')
+const { recordUndo, storeRow, transaction } = await import('../server/journal.ts')
+const { listGuidelineVersions, saveGuidelineVersion, saveFrameNow, saveFramePositions } =
+  await import('../server/db/persist.ts')
 const t = await import('../server/db/schema.ts')
 
 const line = (id: string, message = id) => ({
@@ -214,6 +216,54 @@ it('stores what goes in steps before the rest, and neither when one is refused',
   expect(await messages()).toEqual(['a1'])
   await replacing('made again').store()
   expect(await messages()).toEqual(['made again'])
+})
+
+const member = (id: string) => ({
+  id,
+  canvasId: 'c1',
+  name: id,
+  x: 0,
+  y: 0,
+  width: 100,
+  height: 100,
+  html: 'original',
+  createdAt: 1,
+  updatedAt: 1,
+  updatedBy: 'Ada',
+})
+
+it('keeps a newer frame save that landed ahead of its section move, but refuses a missing member', async () => {
+  const frame = member('newer')
+  const rows = new RowBatch()
+  saveFramePositions(rows, frame.canvasId, [frame])
+  await saveFrameNow({ ...frame, x: 20, html: 'later', updatedAt: 2 })
+  await rows.store()
+  const [stored] = await db.select().from(t.frames).where(eq(t.frames.id, frame.id))
+  expect(stored).toMatchObject({ x: 20, html: 'later' })
+
+  await db.delete(t.frames).where(eq(t.frames.id, frame.id))
+  await expect(rows.store()).rejects.toThrow('Could not store every frame')
+})
+
+it('stores a waiting HTML save at the restored position after a refused section move', async () => {
+  const frame = member('refused')
+  await saveFrameNow(frame)
+  let placing!: () => void
+  const started = new Promise<void>((resolve) => (placing = resolve))
+  const move = transaction(async () => {
+    frame.x = 10
+    recordUndo(() => (frame.x = 0))
+    storeRow(frame.canvasId, (rows) => {
+      saveFramePositions(rows, frame.canvasId, [frame])
+      rows.inSteps(async () => placing())
+      rows.put(t.activity, { ...line('bad'), ...REFUSED })
+    })
+  })
+  await started
+  frame.html = 'edited'
+  await Promise.all([expect(move).rejects.toThrow(), saveFrameNow(frame)])
+  const [stored] = await db.select().from(t.frames).where(eq(t.frames.id, frame.id))
+  expect(stored).toMatchObject({ x: 0, html: 'edited' })
 })
 
 it('is nothing to send while no row was put', async () => {

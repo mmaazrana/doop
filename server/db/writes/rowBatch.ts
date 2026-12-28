@@ -17,7 +17,8 @@ interface TableChanges {
 }
 
 /** Writes of several steps, in their order, with the connection of the transaction they are in. */
-type Steps = (tx: Pick<Db, 'delete'>) => Promise<void>
+type Steps = (tx: Pick<Db, 'delete' | 'execute'>) => Promise<void>
+type Order = (write: () => Promise<void>) => Promise<void>
 
 /**
  * The rows an operation changed, as its commit stores them (server/journal.ts): in one statement, so
@@ -29,6 +30,7 @@ export class RowBatch {
   private readonly tables = new Map<PgTable, TableChanges>()
   private readonly others = new Map<string, SQLWrapper>()
   private readonly steps: Steps[] = []
+  private readonly orders: Order[] = []
 
   /** Write a row, as it is now and with its text as Postgres can hold it. One that is there already
    *  takes the columns `update` names, and stays as it is when none are. */
@@ -57,8 +59,9 @@ export class RowBatch {
 
   /** Go before the rest, in one transaction with it: for writes that must take their rows in the order
    *  other transactions take them, which one statement does not promise. */
-  inSteps(steps: Steps) {
+  inSteps(steps: Steps, order?: Order) {
     this.steps.push(steps)
+    if (order) this.orders.push(order)
   }
 
   get empty(): boolean {
@@ -79,12 +82,21 @@ export class RowBatch {
     this.tables.clear()
     this.others.clear()
     this.steps.length = 0
+    this.orders.length = 0
   }
 
   /** Rejects when Postgres did not take them. It may have, unheard, when the connection was cut or
    *  went silent: they go once more then, which changes nothing about the ones that landed. The first try
    *  cannot land any more (server/db/guardedPool.ts). */
-  async store(): Promise<void> {
+  store(): Promise<void> {
+    const write = this.orders.reduceRight<() => Promise<void>>(
+      (next, order) => () => order(next),
+      () => this.tryStore(),
+    )
+    return write()
+  }
+
+  private async tryStore(): Promise<void> {
     try {
       await this.send()
     } catch (error) {

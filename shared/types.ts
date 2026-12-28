@@ -1,3 +1,4 @@
+import type { SectionHandoff } from './sectionHandoff.ts'
 import type { ViewMode, ViewRequest } from './frameViews.ts'
 import type { PrintColor } from './printColors.ts'
 import type { AgentBrand } from './agentBrand.ts'
@@ -152,9 +153,31 @@ export interface CommunityItem {
   frames: { id: string; name: string; width: number; height: number }[]
 }
 
+export interface SectionTarget {
+  pageId: string
+  sectionId: string
+}
+
+export interface CanvasSection {
+  id: string
+  name: string
+  x: number
+  y: number
+  width: number
+  height: number
+  color?: string
+  fillOpacity?: number
+  stroke?: string
+  strokeWidth?: number
+  borderRadius?: number
+  padding?: number
+}
+
 export interface CanvasPageInfo {
   id: string
   name: string
+  sections?: CanvasSection[]
+  sectionHandoffs?: SectionHandoff[]
   /** The Figma page whose coordinates this page uses across import requests. */
   figmaSource?: { fileKey: string; pageId: string }
   /** the frame this page's prototype flow starts on (shared/prototype.ts).

@@ -4,6 +4,7 @@ import { isCompactCanvasView } from './canvasOverview.ts'
 import type { PageScope } from './canvasLifecycle.ts'
 import { loadOutlines } from './frameOutlines.ts'
 import { settleForRead } from './propagation.ts'
+import { sectionToolShapes } from './sectionToolShapes.ts'
 import { store } from './store.ts'
 import { detached, restOn } from './journal.ts'
 import { runOperation } from './workBudget.ts'
@@ -66,7 +67,9 @@ export async function withArgsCanvases<T>(
   tool = '',
   reads = false,
 ): Promise<T> {
-  const named = argsCanvases(args)
+  const input = args as Record<string, unknown> | undefined
+  const sectionTool = Object.hasOwn(sectionToolShapes, tool)
+  const named = argsCanvases(sectionTool ? { canvas_id: input?.canvas_id } : args)
   /* a frame whose canvas left memory (or no such frame): found by its row, which opens its canvas */
   for (const frameId of named.unplaced) {
     const canvasId = (await store.openFrame(frameId))?.canvasId
@@ -75,9 +78,7 @@ export async function withArgsCanvases<T>(
   const canvasIds = [...named.canvasIds]
   // A preview chooses one bounded slice after access has been checked.
   const preview = tool === 'get_tokens' && !!args && typeof args === 'object' && 'impact_of' in args
-  // Ordinary instance updates still need the whole canvas.
-  const input = args as Record<string, unknown> | undefined
-  const indexOnly = tool === 'get_canvas' && isCompactCanvasView(input?.view)
+  const indexOnly = sectionTool || (tool === 'get_canvas' && isCompactCanvasView(input?.view))
   const lists = LISTS.has(tool) && !indexOnly
   const target = typeof input?.frame_id === 'string' ? input.frame_id : undefined
   const targeted = READS_ONE_FRAME.has(tool) || (tool === 'update_instances' && hasGuardedEdit(input?.instances))
