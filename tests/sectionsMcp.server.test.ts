@@ -1,0 +1,329 @@
+import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { Client, sharedServer, startServer, type Server } from './harness.ts'
+import { until } from './support/until.ts'
+
+const actors = !!process.env.DURABLE_ACTORS_CONTROL_PLANE_URL
+let server: Server
+let owner: Client
+let editor: McpClient
+let reader: McpClient
+
+async function connect(user: Client) {
+  const { secret } = await (await user.post('/api/agent-keys', { name: 'Design' })).json()
+  const client = new McpClient({ name: 'sections', version: '1' })
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('/mcp', server.base), {
+      requestInit: { headers: { Authorization: `Bearer ${secret}` } },
+    }),
+  )
+  return client
+}
+
+beforeAll(async () => {
+  server = actors ? await startServer({ CANVAS_ACTORS_SIGNUP_CAP: '1' }) : await sharedServer()
+  owner = await new Client(server).signUp('mcp-sections-owner@test.dev', 'Owner')
+  editor = await connect(owner)
+  reader = await connect(await new Client(server).signUp('mcp-sections-viewer@test.dev', 'Viewer'))
+}, 60_000)
+
+afterAll(async () => {
+  await editor?.close()
+  await reader?.close()
+  await server?.stop()
+})
+
+async function setup() {
+  const { id, pages, frameStore } = await (await owner.post('/api/canvases', { name: 'Sections' })).json()
+  if (actors) expect(frameStore).toBe('actor')
+  const base = `/api/canvases/${id}`
+  const call = async (name: string, args: object = {}, client = editor) => {
+    const result = await client.callTool({ name, arguments: { canvas_id: id, agent_name: 'Designer', ...args } })
+    const [{ text }] = result.content as [{ text: string }]
+    if (result.isError) throw new Error(text)
+    return JSON.parse(text)
+  }
+  const frame = async (x: number) =>
+    (
+      await owner.post(`${base}/frames`, {
+        x,
+        y: 160,
+        width: 160,
+        height: 240,
+        html: '<p>Keep this screen</p>',
+      })
+    ).json()
+  return { id, base, pageId: pages[0].id, call, frame }
+}
+
+it('wraps a flow, moves nested screens from cold storage, aligns and fits them, then removes just the section', async () => {
+  const { id, base, pageId, call, frame } = await setup()
+  const first = await frame(100)
+  const second = await frame(360)
+  const frame_ids = [first.id, second.id]
+  const style = { color: '#c0ffee', fillOpacity: 40, stroke: '#333333', strokeWidth: 2, borderRadius: 16, padding: 20 }
+  const { section } = await call('create_section', { name: 'Sign in', frame_ids, ...style })
+  expect(section).toMatchObject({ pageId, frame_ids, x: 80, y: 140, width: 460, height: 280, ...style })
+  const { section: child } = await call('create_section', { name: 'Start', x: 90, y: 150, width: 180, height: 260 })
+  expect(child.parent_section_id).toBe(section.id)
+  const update = (args: object) => call('update_section', { section_id: section.id, ...args })
+  await server.settleWrites()
+  await until(() => server.dropIdle(id))
+  expect((await update({ x: 700, y: 300 })).section).toMatchObject({
+    frame_ids,
+    parent_section_id: null,
+    child_section_ids: [child.id],
+    section_ids: [child.id],
+    borderRadius: 16,
+  })
+  if (actors) {
+    await server.settleWrites()
+    await until(() => server.dropIdle(id))
+    await server.sql(`update canvases set pages = pages #- '{0,sections}' #- '{0,sectionRevision}' where id = '${id}'`)
+    const recovered = (await call('list_sections', { pageId })).sections
+    expect(recovered).toMatchObject([{ id: section.id, x: 700, y: 300, frame_ids }, { id: child.id }])
+  }
+  await update({ borderRadius: 0 })
+  await update({ align: 'left' })
+  const { section: fitted } = await update({ fit_to_content: true, padding: 40, stroke: null, name: 'Access' })
+  expect(fitted).toMatchObject({
+    x: 660,
+    y: 270,
+    width: 510,
+    height: 340,
+    name: 'Access',
+    padding: 40,
+    borderRadius: 0,
+  })
+  expect(fitted).not.toHaveProperty('stroke')
+  await call('delete_section', { section_id: section.id })
+  expect((await call('list_sections', { pageId })).sections).toMatchObject([
+    { id: child.id, parent_section_id: null, child_section_ids: [], frame_ids: [first.id] },
+  ])
+  await server.settleWrites()
+  await until(() => server.dropIdle(id))
+  const saved = await (await owner.get(base)).json()
+  expect(saved.pages[0].sections).toMatchObject([{ id: child.id, x: 700, y: 310 }])
+  expect(saved.frames).toMatchObject([
+    { id: first.id, x: 710, y: 320, updatedBy: 'Designer', html: expect.stringContaining('Keep this screen') },
+    { id: second.id, x: 970, y: 320, updatedBy: 'Designer' },
+  ])
+})
+
+it('grows the parent while fitting and restyling a nested section in one agent edit', async () => {
+  const { call, frame, pageId } = await setup()
+  const screen = await frame(100)
+  const { section: parent } = await call('create_section', { name: 'Access', frame_ids: [screen.id], padding: 20 })
+  const { section: child } = await call('create_section', { name: 'Start', frame_ids: [screen.id], padding: 20 })
+  expect(child.parent_section_id).toBe(parent.id)
+  const style = { name: 'Sign in', padding: 40, stroke: '#123456' }
+  const { section } = await call('update_section', { section_id: child.id, fit_to_content: true, ...style })
+  expect(section).toMatchObject({
+    ...style,
+    parent_section_id: parent.id,
+    frame_ids: [screen.id],
+    x: 60,
+    y: 120,
+    width: 240,
+    height: 320,
+  })
+  expect((await call('list_sections', { pageId })).sections).toMatchObject([
+    { id: parent.id, x: 40, y: 100, width: 280, height: 360, child_section_ids: [child.id] },
+    section,
+  ])
+})
+
+it('moves a duplicated flow independently of its original canvas after reload', async () => {
+  const { base, call, frame } = await setup()
+  const screen = await frame(100)
+  const { section } = await call('create_section', { name: 'Flow', frame_ids: [screen.id] })
+  for (const x of [120, 220, 320]) await call('update_section', { section_id: section.id, x })
+  await server.settleWrites()
+  const copy = await (await owner.post(base + '/duplicate', {})).json()
+  if (actors) expect(copy.frameStore).toBe('actor')
+  await call('update_section', { canvas_id: copy.id, section_id: section.id, x: 520 })
+  await server.settleWrites()
+  await until(() => server.dropIdle(copy.id))
+  const saved = await (await owner.get('/api/canvases/' + copy.id)).json()
+  expect(saved.pages[0].sections).toMatchObject([{ id: section.id, x: 520 }])
+  expect(saved.frames).toMatchObject([{ x: 600 }])
+  expect((await call('list_sections')).sections).toMatchObject([{ id: section.id, x: 320 }])
+})
+
+it('keeps copied sections isolated by page and enforces view-only access', async () => {
+  const { base, pageId, call, frame } = await setup()
+  const original = await frame(100)
+  const { section } = await call('create_section', { name: 'Flow', frame_ids: [original.id] })
+  const { page } = await (await owner.post(`${base}/pages/${pageId}/duplicate`)).json()
+  const edit = { section_id: section.id, name: 'Changed' }
+  await expect(call('update_section', edit)).rejects.toThrow('pageId')
+  await call('update_section', { ...edit, pageId: page.id })
+  await owner.patch(base, { linkAccess: 'view' })
+  const { sections } = await call('list_sections', {}, reader)
+  expect(sections).toMatchObject([
+    { pageId, name: 'Flow' },
+    { pageId: page.id, name: 'Changed' },
+  ])
+  const frame_ids = [original.id, sections[1].frame_ids[0]]
+  await expect(call('create_section', { name: 'Both', frame_ids })).rejects.toThrow('same page')
+  await expect(call('create_section', { name: 'Extra', frame_ids: [original.id] }, reader)).rejects.toThrow(
+    'can only view',
+  )
+  await expect(call('update_section', { ...edit, pageId }, reader)).rejects.toThrow('can only view')
+  await expect(call('delete_section', { section_id: section.id, pageId }, reader)).rejects.toThrow('can only view')
+})
+
+it('wires a nested section from the agent report and follows its page copy after a cold read', async () => {
+  const { id, base, pageId, call, frame } = await setup()
+  const screen = await frame(100)
+  const { section: outer } = await call('create_section', { name: 'Access', frame_ids: [screen.id] })
+  const { section: child } = await call('create_section', { name: 'Sign in', frame_ids: [screen.id], padding: 10 })
+  const { pages } = await call('get_prototype')
+  const target = pages[0].sections[1]
+  expect(target).toMatchObject({
+    parentSectionId: outer.id,
+    action: 'section:' + pageId + '/' + child.id,
+    startFrameId: screen.id,
+    prototype_url: pages[0].prototype_url + '&section=' + child.id,
+  })
+  const { frame: home } = await call('create_frame', {
+    name: 'Home',
+    x: 600,
+    y: 160,
+    html: '<button>Return</button>',
+  })
+  await call('edit_frame_html', {
+    frame_id: home.id,
+    old_str: '<button>',
+    new_str: '<button data-doop-on="click" data-doop-action="' + target.action + '">',
+  })
+  const { page } = await (await owner.post(base + '/pages/' + pageId + '/duplicate')).json()
+  await call('update_section', { pageId: page.id, section_id: child.id, name: 'Sign in again' })
+  await server.settleWrites()
+  await until(() => server.dropIdle(id))
+  const copy = await call('get_prototype')
+  expect(copy.pages[1].sections[1].startFrameId).not.toBe(screen.id)
+  expect(copy.interactions).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ action: target.action, targetName: 'Sign in' }),
+      expect.objectContaining({ action: 'section:' + page.id + '/' + child.id, targetName: 'Sign in again' }),
+    ]),
+  )
+  for (const link of copy.interactions) expect(link).not.toHaveProperty('problem')
+})
+
+it('reviews the current nested flow across agent and HTTP handoff, reloads and copies', async () => {
+  const { base, call, frame, pageId, id } = await setup()
+  const screen = await frame(100)
+  const { section: outer } = await call('create_section', { name: 'Auth', frame_ids: [screen.id] })
+  const { section: inner } = await call('create_section', { name: 'Entry', frame_ids: [screen.id], padding: 12 })
+  const target = { pageId, section_id: outer.id }
+  const read = (section_id = outer.id) => call('get_section_handoff', { pageId, section_id })
+  const draft = await read()
+  expect(draft).toMatchObject({ status: null, signedOff: 0, frames: [{ frame_id: screen.id, category: 'draft' }] })
+  const ready = {
+    ...target,
+    status: 'ready_for_dev',
+    expectedVersion: draft.expectedVersion,
+    note: 'Check focus order',
+  }
+  await owner.patch(base, { linkAccess: 'view' })
+  await expect(call('set_section_handoff', ready, reader)).rejects.toThrow('can only view')
+  await expect(call('set_section_handoff', { ...ready, agent_name: 'Bad\u0000name' })).rejects.toThrow('display name')
+  const saved = await call('set_section_handoff', ready)
+  expect(saved.handoff).toMatchObject({ approvedBy: 'Owner', approvedVia: 'Designer', note: ready.note })
+  await expect(call('set_section_handoff', ready)).rejects.toThrow('changed')
+  expect((await read(inner.id)).status).toBeNull()
+  await call('update_section', { ...target, x: 200 })
+  await server.settleWrites()
+  await until(() => server.dropIdle(id))
+  const restored = await call('get_section_handoff', target, reader)
+  expect(restored).toMatchObject({
+    status: 'ready_for_dev',
+    changed: false,
+    signedOff: 0,
+    lastHandoff: { approvedVia: 'Designer' },
+  })
+  const url = `${base}/pages/${pageId}/sections/${outer.id}/handoff`
+  const complete = { status: 'completed', expectedVersion: restored.expectedVersion, approvedBy: 'Forged' }
+  expect((await owner.put(url, complete)).status).toBe(200)
+  const approved = await read()
+  expect(approved).toMatchObject({ status: 'completed', lastHandoff: { approvedBy: 'Owner' } })
+  expect(approved.lastHandoff.approvedVia).toBeUndefined()
+  expect((await owner.put(url, complete)).status).toBe(409)
+  const copy = await (await owner.post(`${base}/pages/${pageId}/duplicate`)).json()
+  expect((await call('get_section_handoff', { ...target, pageId: copy.page.id })).status).toBeNull()
+  const clone = await (await owner.post(base + '/duplicate', {})).json()
+  expect((await call('get_section_handoff', { ...target, canvas_id: clone.id })).status).toBeNull()
+  const child = await read(inner.id)
+  await call('set_section_handoff', { ...ready, section_id: inner.id, expectedVersion: child.expectedVersion })
+  expect((await owner.patch(`/api/frames/${screen.id}`, { html: '<p>New design</p>' })).ok).toBe(true)
+  expect(await read()).toMatchObject({ status: 'changed', lastHandoff: { status: 'completed' } })
+  expect((await read(inner.id)).status).toBe('changed')
+  await expect(call('set_section_handoff', { ...ready, expectedVersion: approved.expectedVersion })).rejects.toThrow(
+    'changed',
+  )
+  await call('set_section_handoff', { ...target, status: null, expectedVersion: (await read()).expectedVersion })
+  expect((await read()).status).toBeNull()
+  expect((await read(inner.id)).status).toBe('changed')
+  const nested = { pageId, section_id: inner.id }
+  await expect(call('delete_section', nested)).rejects.toThrow('handoff')
+  const signed = (await (await owner.get(base)).json()).pages
+  const section = signed[0].sections.find((s: { id: string }) => s.id === inner.id)
+  const removal = await owner.put(`${base}/pages/${pageId}/sections`, {
+    changes: [{ before: section, after: null }],
+    frames: [],
+  })
+  expect(removal.status).toBe(403)
+  await owner.patch(`/api/frames/${screen.id}`, { pageId: copy.page.id })
+  const drop = await owner.put(base + '/pages', { expectedPages: signed, pages: [copy.page] })
+  expect(drop.status).toBe(403)
+  const protectedReview = await read(inner.id)
+  expect(protectedReview.lastHandoff.note).toBe(ready.note)
+  await call('set_section_handoff', { ...nested, status: null, expectedVersion: protectedReview.expectedVersion })
+  await call('delete_section', nested)
+  const pages = (await (await owner.get(base)).json()).pages
+  expect(pages[0].sectionHandoffs).toBeUndefined()
+})
+
+it('refuses signing an empty section or a nested frame in mid-stream', async () => {
+  const { call, frame, base, pageId } = await setup()
+  const { section } = await call('create_section', { name: 'New', x: 0, y: 0, width: 500, height: 500 })
+  const target = { section_id: section.id, pageId }
+  const sign = async () => {
+    const { expectedVersion } = await call('get_section_handoff', target)
+    return owner.put(`${base}/pages/${pageId}/sections/${section.id}/handoff`, {
+      status: 'ready_for_dev',
+      expectedVersion,
+    })
+  }
+  expect((await sign()).status).toBe(400)
+  const screen = await frame(100)
+  const append = `/api/frames/${screen.id}/append`
+  await owner.post(append, { html_chunk: '<p>New', start: true })
+  try {
+    expect((await sign()).status).toBe(409)
+  } finally {
+    await owner.post(append, { html_chunk: ' design</p>', done: true })
+  }
+})
+
+it('requires another review when a shared color used by the signed design changes', async () => {
+  const { call, frame } = await setup()
+  const screen = await frame(100)
+  const html = '<p style="color:var(--brand)">Check contrast</p>'
+  expect((await owner.patch(`/api/frames/${screen.id}`, { html })).ok).toBe(true)
+  await call('create_tokens', {
+    tokens: ['--brand', '--other'].map((name) => ({ name, type: 'color', value: '#000000' })),
+  })
+  const { section } = await call('create_section', { name: 'Login', frame_ids: [screen.id] })
+  const target = { section_id: section.id }
+  const read = () => call('get_section_handoff', target)
+  await call('set_section_handoff', { ...target, expectedVersion: (await read()).expectedVersion, status: 'completed' })
+  const changeColor = (name: string) => call('set_tokens', { tokens: [{ name, value: '#ffffff' }] })
+  await changeColor('--other')
+  expect((await read()).status).toBe('completed')
+  await changeColor('--brand')
+  expect((await read()).status).toBe('changed')
+})

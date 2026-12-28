@@ -2,17 +2,18 @@ import { pendingPropertyCommit } from './propertyCommit.ts'
 import { env } from './env.ts'
 import { writeServerProperty } from './serverPropertyEdit.ts'
 import { withTokenRestyles } from './tokenRestyle.ts'
-import type { Actor, Frame } from '../shared/types.ts'
+import type { Actor, CanvasSection, Frame } from '../shared/types.ts'
 import { newIdSeed } from '../shared/elementId.ts'
 import type { TokenCommand } from '../shared/tokenCommands.ts'
 import { carriedFor } from '../shared/libraryCommands.ts'
+import type { SectionFrameMove } from '../shared/sectionMoves.ts'
 import type { StackWrite } from '../shared/frameStack.ts'
 import type { FrameStatus } from '../shared/frameStatuses.ts'
 import * as actions from './actions.ts'
 import type { PreparedEdit } from './actions/frames.ts'
 import { isActorCanvas, onCommittedWrites, whenBehind } from './actorFrames.ts'
 import { noteActorCanvasOpened, pendingSeed, seedNewActorCanvas } from './actorCanvases.ts'
-import { actorFeeding, applyCommittedWrite, catchUpTo, runOnActor } from './actorHost.ts'
+import { actorFeeding, applyCommittedWrite, catchUpTo, recover, runOnActor } from './actorHost.ts'
 import { onActorMade, onActorOpened } from './actorLoad.ts'
 import { wireEditSettings } from './actorEditSettings.ts'
 import { requireFeeder } from './actorWriters.ts'
@@ -168,6 +169,14 @@ export type FrameMetaCommand = {
   type: 'frame-meta'
   frameId: string
   patch: FrameMetaPatch
+  actor: Actor
+}
+
+type MoveFramesCommand = {
+  type: 'move-frames'
+  pageId: string
+  frames: SectionFrameMove[]
+  sections: CanvasSection[]
   actor: Actor
 }
 
@@ -435,6 +444,7 @@ export type CanvasWrite =
   | WriteFrameCommand
   | EditFrameHtmlCommand
   | FrameMetaCommand
+  | MoveFramesCommand
   | RestackFramesCommand
   | SetApprovalCommand
   | AgentApprovalCommand
@@ -750,6 +760,8 @@ const local = {
     if (!canvas) return { ok: false as const, error: 'canvas not found' }
     return updateFrameMeta(canvas, command.frameId, command.patch, command.actor)
   },
+  'move-frames': (canvasId, command) =>
+    actions.moveFrames(canvasId, command.pageId, command.frames, command.sections, command.actor),
   'restack-frames': (canvasId, command) => actions.restackFrames(canvasId, command.frames, command.actor),
   'set-approval': (_canvasId, command) =>
     'status' in command
@@ -793,6 +805,10 @@ export type CanvasWriteResult<C extends CanvasWrite> =
 function writerOf(canvasId: string): 'actor' | 'server' | undefined {
   if (isActorCanvas(canvasId)) return 'actor'
   return store.getCanvas(canvasId)?.frameStore === 'actor' ? undefined : 'server'
+}
+
+export async function settleSectionMove(canvasId: string) {
+  if (writerOf(canvasId) === 'actor') await recover(canvasId)
 }
 
 /** A browser's edit sent to its canvas's actor whose answer was lost, sent again through the app API
