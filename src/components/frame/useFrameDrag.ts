@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { rotateVector, turnedDropRect } from '../../../shared/frameRotation'
+import { rotatedBounds, rotateVector, turnedDropRect } from '../../../shared/frameRotation'
 import type { Frame } from '../../../shared/types'
 import { readCanvasLayout } from '../../hooks/use-mobile'
 import { useCamera } from '../../lib/camera'
+import { canvasSnapTargets, spacingPeers } from '../../lib/canvasSnap'
 import { isCanvasElement } from '../../lib/drawing'
 import { drawingDropFrame, moveDrawing } from '../../lib/drawingMove'
 import type { ResizeHandle } from '../../lib/elementResize'
@@ -28,6 +29,7 @@ import { replayWithKeys, snapBypassHeld, swallowAltKeyupOnce } from '../../lib/k
 import { standaloneSelector } from '../../lib/layerEdits'
 import { framePageId } from '../../../shared/pages'
 import { currentPageCanvas } from '../../lib/pages'
+import { beginFrameSectionDrag } from '../../lib/sectionEdits'
 import { snapFrame } from '../../lib/snap'
 import { useStore } from '../../lib/store'
 import { throttle } from '../../lib/throttle'
@@ -189,9 +191,8 @@ export function useFrameDrag({
        Layers-panel selection may hold one); a resize is this frame only */
     const frames = currentPageCanvas()?.frames ?? []
     const selectedIds = mode === 'move' ? useStore.getState().selectedIds : [frame.id]
-    const group = frames
-      .filter((f) => selectedIds.includes(f.id) && !f.locked)
-      .map((f) => ({ id: f.id, orig: { x: f.x, y: f.y, width: f.width, height: f.height } }))
+    const moving = frames.filter((f) => selectedIds.includes(f.id) && !f.locked)
+    const group = moving.map((f) => ({ id: f.id, orig: { x: f.x, y: f.y, width: f.width, height: f.height } }))
     const groupIds = new Set(group.map((g) => g.id))
     const world = stage?.querySelector('.world') ?? null
     /* a standalone element is one thing on the canvas: a drag of it alone
@@ -205,6 +206,8 @@ export function useFrameDrag({
     let target: Frame | null = null
     let cancelled = false
 
+    const sectionDrag = beginFrameSectionDrag(moving)
+    const previewSections = () => sectionDrag?.update(altHeld && moved ? 'copy' : target ? 'embed' : 'move')
     const copies = createDragCopies(frames, group, sendDrag)
     const setAlt = (held: boolean) => {
       if (held) altSeen = true
@@ -212,6 +215,7 @@ export function useFrameDrag({
       altHeld = held
       if (mode === 'move') setDuping(held)
       copies.sync(altHeld && moved)
+      if (moved) previewSections()
     }
     const { activePageId: pageId, canvas } = useStore.getState()
     const framePage = canvas && framePageId(canvas, frame)
@@ -227,6 +231,7 @@ export function useFrameDrag({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('keyup', onKey, true)
       unsubscribe()
+      sectionDrag?.clear()
       if (imageAtPress) setImageDrag(null)
       const current = useStore.getState().canvas
       for (const g of group) {
@@ -308,24 +313,24 @@ export function useFrameDrag({
           : ev.altKey
             ? resized
             : keepAnchorTurned(handle, from, resized, turn)
-      /* edges pull onto neighbouring frames' edges/centers and the page's
-         ruler guides; Ctrl (on a Mac too) held mid-drag drags
-         free — ⌥ is the duplicate chord on a move now, so the bypass
-         is no longer its — and a resize still answers to ⌥ as well. Frames
-         riding along in the group are not neighbours, and neither is a
-         hidden frame — there is nothing on the stage to line up with. */
-      const others = currentPageCanvas()?.frames.filter((f) => !f.hidden && !groupIds.has(f.id)) ?? []
-      /* a turned frame's edges lie along nothing: no snapping while resizing it */
-      const free = (mode === 'move' ? snapBypassHeld(ev) : ev.altKey || (!imageAtPress && snapBypassHeld(ev))) || !!turn
-      let snapped = free ? { ...raw, guides: [] } : snapFrame(mode, raw, others, zoom, visibleGuides(), handle)
+      const free =
+        !useStore.getState().viewOptions.canvasSnapping ||
+        (mode === 'move' ? snapBypassHeld(ev) : ev.altKey || (!imageAtPress && snapBypassHeld(ev))) ||
+        !!turn
+      const bounds = mode === 'move' && frame.rotation ? rotatedBounds(raw, frame.rotation) : raw
+      const targets = free ? null : canvasSnapTargets({ frames: groupIds, includeSections: moved })
+      let snapped = targets
+        ? snapFrame(mode, bounds, targets.all, zoom, visibleGuides(), handle, {
+            peers: moved && mode === 'move' && group.length === 1 ? spacingPeers(bounds, targets, 'frame') : undefined,
+          })
+        : { ...bounds, guides: [] }
       /* with Shift the ratio wins: the snapped axis leads, the other follows */
       if (mode === 'resize' && keepRatio && !free) snapped = keepRatioAfterSnap(handle, from, raw, snapped)
       /* the guides and every frame of the group change in one store update: each one
          has every subscriber on the canvas check again */
       if (mode === 'move') {
-        /* the snapped delta of the dragged frame moves the whole group */
-        const sdx = snapped.x - orig.x
-        const sdy = snapped.y - orig.y
+        const sdx = raw.x - orig.x + (snapped.x - bounds.x)
+        const sdy = raw.y - orig.y + (snapped.y - bounds.y)
         const patches = Object.fromEntries(group.map((g) => [g.id, { x: g.orig.x + sdx, y: g.orig.y + sdy }]))
         useStore.getState().patchFramesLocal(patches, snapped.guides)
       } else {
@@ -359,6 +364,7 @@ export function useFrameDrag({
           setDropTarget(next && world ? { frame: next, world } : null)
         }
       }
+      previewSections()
     }
     function onUp(ev?: PointerEvent) {
       if (cancelled || (ev && ev.pointerId !== e.pointerId)) return
@@ -368,6 +374,7 @@ export function useFrameDrag({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('keyup', onKey, true)
       unsubscribe()
+      sectionDrag?.clear()
       setDropTarget(null)
       setDragging(false)
       setShapeMoving(false)
