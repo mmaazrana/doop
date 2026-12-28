@@ -10,6 +10,8 @@ import { takeSideButtons } from '../lib/sideButtons'
 import { MOD_KEY } from '../lib/keys'
 import { setActionHost, type ActionHost } from '../lib/actions/registry'
 import { presentStartFrame } from '../lib/present'
+import type { SectionDestination } from '../../shared/prototype'
+import { pageHtmlReady } from '../lib/pages'
 import { canHideUi, hideUiHinted } from '../lib/hideUi'
 import { connect, disconnect, sendWs } from '../lib/ws'
 import { api, createCanvasBeside, errorMessage } from '../lib/api'
@@ -27,6 +29,9 @@ import { claimNewCanvas, ensureTab, openExternal } from '../lib/desktop'
 import { Stage } from '../components/Stage'
 import { FrameTemplatesPanel } from '../components/FrameTemplatesPanel'
 import { Inspector } from '../components/Inspector'
+import { SectionPanel } from '../components/SectionPanel'
+import { selectedSection } from '../lib/sectionEdits'
+import { sectionExportFrames } from '../lib/sections'
 import { PagePanel } from '../components/PagePanel'
 import { ElementPanel } from '../components/ElementPanel'
 import { ActivityPanel } from '../components/ActivityPanel'
@@ -43,6 +48,7 @@ import { ErrorBoundary } from '../components/ui/error-boundary'
 import { useOnboardingAsk } from '../hooks/use-onboarding'
 import { AccessBanner } from '../components/AccessBanner'
 import { ShareModal } from '../components/ShareModal'
+import { sectionLink } from '../lib/sectionLink'
 import { ExportModal } from '../components/ExportModal'
 import { CardFailureNotices } from '../components/CardFailureNotices'
 import type { Frame } from '../../shared/types'
@@ -213,7 +219,7 @@ export function CanvasPage({
   const selectedId = useStore((s) => s.selectedId)
   const select = useStore((s) => s.select)
   /* a view or comment share link: the canvas opens read-only — no imports,
-     no property panels, no edit shortcuts. The server refuses those writes
+     no editing controls, no edit shortcuts. The server refuses those writes
      regardless; this keeps the UI from offering them. */
   const role = useStore(roleOf)
   /* a guest is read-only from the first paint; anyone else until their role
@@ -269,7 +275,7 @@ export function CanvasPage({
   }, [])
   const [showShare, setShowShare] = useState(false)
   /* the frame the player was launched on, while presenting */
-  const [presenting, setPresenting] = useState<string | null>(null)
+  const [presenting, setPresenting] = useState<{ frameId: string; startSection?: SectionDestination } | null>(null)
   /* ⌘. acts only over the canvas view, outside PresentMode */
   const hideUiActive = canHideUi({ view: 'canvas', presenting: !!presenting })
   /* the tab's title needs the open canvas's id and name, and nothing else of it */
@@ -279,18 +285,31 @@ export function CanvasPage({
     openCanvasId !== undefined && openCanvasName !== undefined ? { id: openCanvasId, name: openCanvasName } : null,
     canvasId,
   )
-  /* Play starts on the selected frame, or on the page's flow start; the page
-     holds only whether there is one, and the press works out which */
-  const canPresent = useStore((s) => !!presentStartFrame(s.canvas, s.selectedId, s.activePageId))
-  const presentLabel = selectedId
-    ? t('canvas.presentFromFrame')
-    : canPresent
-      ? t('canvas.presentPrototype')
-      : t('canvas.addFrameToPresent')
+  const sectionCount = useStore((s) => s.selectedSectionIds.length)
+  const sectionSelected = sectionCount > 0
+  const canPresent = useStore(
+    (s) => !!s.selectedSectionId || !!presentStartFrame(s.canvas, s.selectedId, s.activePageId),
+  )
+  const presentLabel = sectionSelected
+    ? t(sectionCount > 1 ? 'canvas.presentFromSections' : 'canvas.presentFromSection')
+    : selectedId
+      ? t('canvas.presentFromFrame')
+      : canPresent
+        ? t('canvas.presentPrototype')
+        : t('canvas.addFrameToPresent')
   const present = () => {
     const state = useStore.getState()
-    const from = presentStartFrame(state.canvas, state.selectedId, state.activePageId)
-    if (from) setPresenting(from)
+    const { activePageId: pageId, selectedSectionId: sectionId } = state
+    const startSection =
+      sectionId && pageId && state.selectedSectionIds.length === 1 ? { sectionId, pageId } : undefined
+    if (pageId && sectionId && !pageHtmlReady(state, pageId)) return state.pushNotice(t('stage.pageLoading'))
+    const frameId = presentStartFrame(state.canvas, state.selectedId, pageId, state.selectedSectionIds)
+    if (!frameId) {
+      if (sectionId) state.pushNotice(t('panels.protoSectionUnavailable'))
+      return
+    }
+    if (sectionId) state.selectSection(null)
+    setPresenting({ frameId, startSection })
   }
   /* what this person can do from the bar, for each layout to draw (CanvasActions) */
   const offered: (CanvasAction | false)[] = [
@@ -441,7 +460,12 @@ export function CanvasPage({
   function openExport() {
     const s = useStore.getState()
     if (!s.canvas) return
-    const frames = s.activePageId ? pageFrames(s.canvas, s.activePageId) : s.canvas.frames
+    const branch = sectionExportFrames()
+    if (branch && !branch.length) {
+      const loading = s.activePageId && s.stalePages[s.activePageId]
+      return s.pushNotice(loading ? t('stage.pageLoading') : t('stage.sectionExportEmpty'))
+    }
+    const frames = branch ?? (s.activePageId ? pageFrames(s.canvas, s.activePageId) : s.canvas.frames)
     setExporting({ frames, selected: s.selectedIds.filter((id) => frames.some((f) => f.id === id)) })
   }
 
@@ -604,10 +628,11 @@ export function CanvasPage({
   const pagePanelOpen = useStore((s) => s.pagePanelOpen)
   const frameToolActive = useStore((s) => s.tool === 'frame')
   const templatesShown = editorReady && frameToolActive && propertiesFit
-  const pageShown = !templatesShown && !readOnly && !frameSelected && pagePanelOpen && !deferPanel
-  /* the frame Inspector, the element panel or the Page panel, whichever has the slot */
-  const propertiesShown =
-    templatesShown || (!readOnly && frameSelected && !deferPanel && (!!panelElement || inspectorOpen)) || pageShown
+  const canShowProperties = !templatesShown && !readOnly && !deferPanel
+  const inspectorShown =
+    inspectorOpen && !templatesShown && !deferPanel && (sectionSelected || (!readOnly && frameSelected))
+  const pageShown = canShowProperties && !frameSelected && !sectionSelected && pagePanelOpen
+  const propertiesShown = templatesShown || (canShowProperties && !!panelElement) || inspectorShown || pageShown
   /* ⇧R docks the rulers on the canvas's top and left edges; the bar and the
      floating chrome step in past them (the same test Stage draws them by) */
   const rulers = useStore((s) => s.rulers)
@@ -619,7 +644,7 @@ export function CanvasPage({
   /* docked, the rulers sit on the stage's own edges inside the columns, so
      nothing steps in past them */
   const rulerInset = rulersShown && !docked ? RULER_PX : 0
-  const hasSelection = useStore((s) => s.selectedIds.length > 0)
+  const hasSelection = useStore((s) => s.selectedIds.length > 0 || !!s.selectedSectionId)
 
   const fixedChrome = chromeLayout({
     layersOpen,
@@ -941,7 +966,7 @@ export function CanvasPage({
                 insets={stageInsets}
               />
             )}
-            {!isPhone && !templatesShown && !readOnly && panelElement && !deferPanel && (
+            {!isPhone && canShowProperties && panelElement && (
               <SelectedFrame>
                 {(frame) => (
                   <ElementPanel
@@ -955,7 +980,10 @@ export function CanvasPage({
                 )}
               </SelectedFrame>
             )}
-            {!isPhone && !templatesShown && !readOnly && inspectorOpen && !panelElement && !deferPanel && (
+            {!isPhone && inspectorShown && sectionSelected && (
+              <SectionPanel readOnly={readOnly} surface={panelSurface} style={{ right: chrome.properties }} />
+            )}
+            {!isPhone && inspectorShown && frameSelected && !panelElement && (
               <SelectedFrame>
                 {(frame) => <Inspector frame={frame} surface={panelSurface} style={{ right: chrome.properties }} />}
               </SelectedFrame>
@@ -986,10 +1014,12 @@ export function CanvasPage({
                 onToggleAgents={() => setAgentsOpen(!agentsOpen)}
                 inspectorOpen={propertiesShown}
                 inspectorAvailable={!readOnly}
-                inspectTarget={frameSelected ? (elementPicked ? 'element' : 'frame') : 'page'}
+                inspectTarget={
+                  sectionSelected ? 'section' : frameSelected ? (elementPicked ? 'element' : 'frame') : 'page'
+                }
                 onToggleInspector={() => {
                   const s = useStore.getState()
-                  if (!frameSelected) {
+                  if (!frameSelected && !sectionSelected) {
                     s.setPagePanelOpen(!pageShown)
                     return
                   }
@@ -1034,7 +1064,7 @@ export function CanvasPage({
               the open state they read from is untouched, so they are back
               as they were when ⌘. restores the chrome */}
           <Sheet
-            open={!templatesShown && !readOnly && frameSelected && inspectorOpen && !deferPanel && !uiHidden}
+            open={inspectorShown && !uiHidden}
             /* closing the sheet keeps the frame selected: tapping its name
                brings the properties back, as it first opened them */
             onOpenChange={(open) => {
@@ -1049,8 +1079,14 @@ export function CanvasPage({
               onOpenAutoFocus={(e) => e.preventDefault()}
               className="max-h-[calc(100svh-56px)] gap-0 overflow-hidden rounded-t-panel border-line bg-surface p-0 shadow-pop data-[side=bottom]:h-[min(78svh,680px)]"
             >
-              <SheetTitle className="sr-only">{t('canvas.frameInspector')}</SheetTitle>
-              <SelectedFrame>{(frame) => <Inspector frame={frame} surface="inline" />}</SelectedFrame>
+              <SheetTitle className="sr-only">
+                {sectionSelected ? t('stage.sectionProperties') : t('canvas.frameInspector')}
+              </SheetTitle>
+              {sectionSelected ? (
+                <SectionPanel readOnly={readOnly} surface="inline" />
+              ) : (
+                <SelectedFrame>{(frame) => <Inspector frame={frame} surface="inline" />}</SelectedFrame>
+              )}
             </SheetContent>
           </Sheet>
           <Sheet open={agentsOpen && !uiHidden} onOpenChange={setAgentsOpen}>
@@ -1072,7 +1108,7 @@ export function CanvasPage({
       {renaming && <RenameSelfModal current={me.name} onClose={() => setRenaming(false)} />}
       {/* ?connect=1 and ?import=1 can ask for these on any link; only an editor gets them */}
       {showConnect && editorReady && <ConnectModal canvasId={canvasId} onClose={() => setShowConnect(false)} />}
-      {presenting && <PresentMode frameId={presenting} onClose={() => setPresenting(null)} />}
+      {presenting && <PresentMode {...presenting} onClose={() => setPresenting(null)} />}
       {paletteOpen && (
         <CommandPalette
           onClose={() => setPaletteOpen(false)}
@@ -1327,11 +1363,14 @@ function SelectedFrame({ children }: { children: (frame: Frame) => ReactNode }) 
 /* The share modal, which reads the whole canvas only while it is open. */
 function CanvasShare({ canvasId, onClose, onCopied }: { canvasId: string; onClose: () => void; onCopied: () => void }) {
   const canvas = useStore((s) => s.canvas)
+  const pageId = useStore((s) => s.activePageId)
+  const section = useStore((s) => (s.selectedSectionIds.length === 1 ? selectedSection(s) : undefined))
   if (!canvas) return null
   return (
     <ShareModal
       key={canvas.id}
       canvas={canvas}
+      section={pageId && section ? { name: section.name, url: sectionLink(canvas.id, pageId, section.id) } : undefined}
       onChange={(patch) => {
         const current = useStore.getState().canvas
         if (current?.id === canvasId) useStore.getState().setCanvas({ ...current, ...patch })

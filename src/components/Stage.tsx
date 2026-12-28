@@ -82,6 +82,7 @@ import { spaceWouldScroll } from '../lib/spaceScroll'
 import { useCameraHover } from './stage/useCameraHover'
 import { pageSections } from '../lib/sectionEdits'
 import { focusSection, selectedSections } from '../lib/sections'
+import { CanvasSections } from './stage/CanvasSections'
 import { useStageGestures } from './stage/useStageGestures'
 
 const MIN_FRAME_NAME_ZOOM = 0.25
@@ -1121,6 +1122,7 @@ export function Stage({
             <CommentThreadLayer.Provider value={threadLayer}>
               <FrameLabelLayer.Provider value={labelLayer}>
                 <FramePopoverLayer.Provider value={popoverLayer}>
+                  {!pageLoading && <CanvasSections key={activePageId} stage={ref} insets={insets} />}
                   <FrameStack layoutZoom={layoutZoom} onFollowLink={followFrameLink} onDrawn={framesDrawn} />
                 </FramePopoverLayer.Provider>
               </FrameLabelLayer.Provider>
