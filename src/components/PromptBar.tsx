@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { pickedSelectors, useStore, type ComposerSend } from '../lib/store'
+import { pickedSelectors, useStore, type ComposerSend, type State } from '../lib/store'
+import { useShallow } from 'zustand/react/shallow'
+import { selectedSection } from '../lib/sectionEdits'
+import { selectedBranch } from '../lib/sections'
 import { api, type Allowance } from '../lib/api'
 import { posthog } from '../lib/posthog'
 import { formatMegabytes } from '../lib/planFeatures'
@@ -13,7 +16,7 @@ import { Textarea } from './ui/textarea'
 import { Note } from './ui/note'
 import { Tooltip } from './ui/tooltip'
 import { DoopMark } from './Logo'
-import { ArrowUpIcon, AttachmentIcon, BookOpenIcon, FrameIcon, XIcon } from './ui/icons'
+import { ArrowUpIcon, AttachmentIcon, BookOpenIcon, FrameIcon, SectionIcon, XIcon } from './ui/icons'
 import { ModelPicker } from './ModelPicker'
 import { navigate } from '../lib/navigate'
 import { useSkillMenu } from './SkillMenu'
@@ -52,10 +55,10 @@ const MAX_COMPOSER_LINES = 6
 const FOCUS_REQUEST_TTL_MS = 2000
 
 interface ScopeChip {
-  scope: CardScope
+  scope: CardScope | undefined
   /** what the chip reads: an element's "aside.rail", a frame's name */
   label: string
-  kind: LayerKind | 'frame'
+  kind: LayerKind | 'frame' | 'section'
 }
 
 function clip(text: string): string {
@@ -163,12 +166,13 @@ async function sendPrompt(args: {
       store.pushNotice(translate(card.endedAt ? 'panels.chatDone' : 'panels.promptAlreadyQueued'))
       return
     }
+    const isSection = scope && 'sectionId' in scope
     posthog.capture('prompt_bar_submitted', {
       retried: card.submission === 'retry',
       attachments: refFrames.length,
       agents: mentioned.length,
-      scope: scope ? (scope.selector ? 'element' : 'frame') : 'none',
-      targets: scope ? 1 + (scope.additionalTargets?.length ?? 0) : 0,
+      scope: !scope ? 'none' : isSection ? 'section' : scope.selector ? 'element' : 'frame',
+      targets: !scope ? 0 : isSection ? 1 : 1 + (scope.additionalTargets?.length ?? 0),
       runner: runner?.provider ?? 'default',
     })
     flyToNextFrame(
@@ -214,8 +218,34 @@ interface Attachment {
   preview: string
 }
 
+function branchFrameSelector() {
+  let previous: State | undefined
+  let ids: string[] = []
+  return (state: State) => {
+    if (state.selectedSectionIds.length < 2) {
+      previous = undefined
+      return null
+    }
+    if (
+      previous?.canvas !== state.canvas ||
+      previous.activePageId !== state.activePageId ||
+      previous.stalePages !== state.stalePages ||
+      previous.selectedSectionIds !== state.selectedSectionIds
+    ) {
+      ids = selectedBranch(state).frames.map((frame) => frame.id)
+      previous = state
+    }
+    return ids
+  }
+}
+
 export function PromptBar({ canvasId }: { canvasId: string }) {
   const t = useT()
+  const sectionId = useStore((s) => s.selectedSectionId)
+  const sectionIds = useStore((s) => s.selectedSectionIds)
+  const branchIds = useStore(useShallow(useMemo(() => branchFrameSelector(), [])))
+  const pageId = useStore((s) => s.activePageId)
+  const sectionName = useStore((s) => selectedSection(s)?.name)
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElements = useStore((s) => s.selectedElements)
   const selectedId = useStore((s) => s.selectedId)
@@ -244,7 +274,17 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
      Esc drops it entirely, no stepping up to the frame. Keyed on the scope
      so a new selection brings the chip back. */
   const [dismissed, setDismissed] = useState<string | null>(null)
+  const branchKey = branchIds && JSON.stringify([pageId, sectionIds])
   const chip = useMemo<ScopeChip | null>(() => {
+    if (branchIds) {
+      const scope = scopeFromTargets(branchIds.map((frameId) => ({ frameId })))
+      if (dismissed === branchKey) return null
+      return { scope, label: t('rail.frameCount', { count: branchIds.length }), kind: scope ? 'frame' : 'section' }
+    }
+    if (sectionId && pageId && sectionName) {
+      const scope = { pageId, sectionId }
+      return dismissed === JSON.stringify(scope) ? null : { scope, label: sectionName, kind: 'section' }
+    }
     if (!frameId || frameName === undefined) return null
     const targets: CardTarget[] = selectedIds.filter((id) => id !== frameId).map((id) => ({ frameId: id }))
     if (selectedElement) {
@@ -267,7 +307,23 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
       label: node ? layerName(node) : (selectedElement.selector.split(' > ').at(-1) ?? ''),
       kind: node?.kind ?? 'box',
     }
-  }, [frameId, frameName, frameHtml, selectedIds, selectedElement, selectedElements, dismissed, t])
+  }, [
+    sectionId,
+    branchIds,
+    branchKey,
+    pageId,
+    sectionName,
+    frameId,
+    frameName,
+    frameHtml,
+    selectedIds,
+    selectedElement,
+    selectedElements,
+    dismissed,
+    t,
+  ])
+  const many = branchIds || (chip?.scope && 'additionalTargets' in chip.scope && chip.scope.additionalTargets)
+  const target = chip?.kind === 'section' ? 'Section' : chip?.kind === 'frame' ? 'Frame' : 'Element'
   const [attachments, setAttachments] = useState<Attachment[]>([])
   /* attachment slips (too big, too many) — local and brief, unlike a failed
      send, which the store keeps until the draft changes */
@@ -335,6 +391,10 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
   async function submit(prompt: string) {
     const clean = prompt.trim()
     if (!clean || busy) return
+    if (chip && !chip.scope) {
+      showError(t('panels.promptEmptySections'))
+      return
+    }
     if (exceedsCardTargetLimit(chip?.scope)) {
       showError(t('panels.promptTooManyTargets', { count: MAX_CARD_TARGETS }))
       return
@@ -353,7 +413,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
     if (skillMenu.onKeyDown(e)) return
     if (e.key === 'Escape' && chip) {
       e.preventDefault()
-      setDismissed(JSON.stringify(chip.scope))
+      setDismissed(branchKey ?? JSON.stringify(chip.scope))
       return
     }
     /* Enter sends, ⇧Enter breaks the line; an Enter that commits an IME
@@ -410,29 +470,25 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
           <span
             className="flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-row pr-1 pl-2 text-label text-ink-soft shadow-ring"
             title={
-              chip.scope.additionalTargets
-                ? chip.label
-                : chip.kind === 'frame'
-                  ? t('panels.promptScopedFrame', { name: chip.label })
-                  : t('panels.promptScopedElement', { name: chip.label || t('panels.promptElement') })
+              many ? chip.label : t(`panels.promptScoped${target}`, { name: chip.label || t('panels.promptElement') })
             }
           >
             <span className="flex-none text-ink-faint">
-              {chip.kind === 'frame' ? <FrameIcon className="size-3.5" /> : <LayerKindIcon kind={chip.kind} />}
+              {chip.kind === 'section' ? (
+                <SectionIcon className="size-3.5" />
+              ) : chip.kind === 'frame' ? (
+                <FrameIcon className="size-3.5" />
+              ) : (
+                <LayerKindIcon kind={chip.kind} />
+              )}
             </span>
             <span className="min-w-0 truncate">{clip(chip.label || t('panels.promptElement'))}</span>
             <Button
               variant="bare"
               className="size-4 flex-none justify-center rounded-full p-0 text-ink-faint hover:bg-paper-deep hover:text-ink"
-              aria-label={
-                chip.scope.additionalTargets
-                  ? t('panels.promptRemoveSelectionScope')
-                  : chip.kind === 'frame'
-                    ? t('panels.promptRemoveFrameScope')
-                    : t('panels.promptRemoveElementScope')
-              }
+              aria-label={many ? t('panels.promptRemoveSelectionScope') : t(`panels.promptRemove${target}Scope`)}
               disabled={busy}
-              onClick={() => setDismissed(JSON.stringify(chip.scope))}
+              onClick={() => setDismissed(branchKey ?? JSON.stringify(chip.scope))}
             >
               <XIcon className="size-3" aria-hidden />
             </Button>
@@ -486,13 +542,7 @@ export function PromptBar({ canvasId }: { canvasId: string }) {
           className="block overflow-y-auto px-0.5 text-body placeholder:text-ink-ghost desktop:text-body"
           value={text}
           disabled={busy}
-          placeholder={
-            chip
-              ? chip.kind === 'frame'
-                ? t('panels.promptPlaceholderFrame')
-                : t('panels.promptPlaceholderElement')
-              : t('panels.promptPlaceholder')
-          }
+          placeholder={chip ? t(`panels.promptPlaceholder${target}`) : t('panels.promptPlaceholder')}
           {...skillMenu.inputProps}
           onKeyDown={onKeyDown}
           onPaste={(e) => {

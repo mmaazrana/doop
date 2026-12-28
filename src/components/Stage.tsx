@@ -5,6 +5,7 @@ import { CanvasViews } from '../lib/canvasViews'
 import { editorViews } from '../lib/editorSession'
 import { usePaper, type Paper } from '../lib/paper'
 import { roleAllows } from '../../shared/canvasRole'
+import { chordHint } from '../lib/actions/chords'
 import { onViewCommand } from '../lib/viewMenu'
 import type { Frame } from '../../shared/types'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
@@ -18,6 +19,7 @@ import { CanvasComments } from './CanvasComments'
 import { isCanvasComment, type CanvasComment } from '../../shared/comments'
 import { elementIdSelector, isElementId } from '../../shared/elementId'
 import { resolveFrameLink } from '../lib/elementLink'
+import { linkedSection } from '../lib/pageLink'
 import { openExternal } from '../lib/desktop'
 import { canvasPages, framePageId } from '../../shared/pages'
 import { FlowOverlay } from './FlowOverlay'
@@ -43,6 +45,7 @@ import { useCanvasLayout } from '../hooks/use-mobile'
 import { isMenuTarget, isTypingTarget, MOD_KEY, pressedKey } from '../lib/keys'
 import { cn } from '../lib/utils'
 import { commentCursorStyle } from '../lib/commentCursor'
+import { hasSectionClip, pasteSections } from '../lib/sectionClipboard'
 import { hasFrameClip, pasteFrameAtScreen } from '../lib/frameClipboard'
 import { hasElementClip, pasteLayersOnCanvas } from '../lib/elementClipboard'
 import { MenuHint } from './ui/menu'
@@ -60,11 +63,12 @@ import {
   FrameIcon,
   HandIcon,
   PrototypeModeIcon,
+  SectionIcon,
   TextIcon,
   VectorIcon,
   ZoomInIcon,
 } from './ui/icons'
-import { TOOLS, isDrawingTool, toolForKey, type Tool } from '../lib/tools'
+import { TOOLS, isCreationTool, toolForKey, type Tool } from '../lib/tools'
 import { useCanvasDrawing } from './CanvasDrawing'
 import { CommentThreadLayer, FrameLabelLayer, FramePopoverLayer } from './FrameLabelLayer'
 import { pixelGridLines } from './PixelGrid'
@@ -76,7 +80,11 @@ import { useT, type PlainMessageKey } from '../lib/i18n'
 import { NO_INSETS, fitBox, fitColumnStart, type StageInsets } from '../lib/viewFit'
 import { spaceWouldScroll } from '../lib/spaceScroll'
 import { useCameraHover } from './stage/useCameraHover'
+import { pageSections } from '../lib/sectionEdits'
+import { focusSection, selectedSections } from '../lib/sections'
 import { useStageGestures } from './stage/useStageGestures'
+
+const MIN_FRAME_NAME_ZOOM = 0.25
 
 /* The Comment tool's cursor wins over everything under the stage — frames
    included, like the Hand tool's grab — except inside the comment UI itself
@@ -134,7 +142,8 @@ const PRESSABLE = 'button, [role="button"], [role="switch"], [role="checkbox"], 
 function leaveOutsideField(e: React.PointerEvent<HTMLElement>) {
   const field = document.activeElement
   if (e.button !== 0 || !e.isPrimary || !(field instanceof HTMLElement)) return
-  if (!e.currentTarget.contains(field)) field.blur()
+  const leavingSection = field.closest('[data-section-controls]') && !field.contains(e.target as Node)
+  if (!e.currentTarget.contains(field) || leavingSection) field.blur()
 }
 
 /* zoom to an absolute level pivoting on the view center — the world point in
@@ -162,6 +171,7 @@ const TOOL_ICONS: Record<Tool, React.ReactNode> = {
   path: <VectorIcon />,
   text: <TextIcon />,
   frame: <FrameIcon />,
+  section: <SectionIcon />,
 }
 
 const sendCursor = throttle((x: number, y: number) => sendWs({ type: 'cursor', x, y }), 50)
@@ -368,6 +378,7 @@ export function Stage({
          on the stage restyles all of it: --zoom only when a zoom changed it */
       if (vp.zoom !== appliedZoom) {
         stage.style.setProperty('--zoom', String(vp.zoom))
+        stage.toggleAttribute('data-hide-frame-names', vp.zoom < MIN_FRAME_NAME_ZOOM)
         appliedZoom = vp.zoom
       }
       /* the camera's offset changes on every pan step, so it goes on the one
@@ -563,6 +574,7 @@ export function Stage({
     el: HTMLDivElement,
     from: { x: number; y: number; zoom: number },
   ): { x: number; y: number; zoom: number } | undefined {
+    if ('section' in req) return fitView(el, req.section, 1.25)
     if ('point' in req) {
       return {
         x: el.clientWidth / 2 - req.point.x * from.zoom,
@@ -580,16 +592,30 @@ export function Stage({
      snapping, so the new design streams in on-screen with a bit of drama.
      The request object stays in the store; only a NEW request re-runs this. */
   const flyTo = useStore((s) => s.flyTo)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!flyTo) return
     const el = ref.current
     if (!el) return
     const from = useCamera.getState().viewport
+    if ('section' in flyTo && flyTo.reveal) {
+      const { x, y, width, height } = flyTo.section
+      const { left, top, right, bottom } = insetsRef.current
+      const screenX = from.x + x * from.zoom
+      const screenY = from.y + y * from.zoom
+      if (
+        screenX < left + 8 ||
+        screenY < top + 40 ||
+        screenX + width * from.zoom > el.clientWidth - right - 8 ||
+        screenY + height * from.zoom > el.clientHeight - bottom - 8
+      )
+        setViewport(fitView(el, flyTo.section, from.zoom))
+      return
+    }
     const target = flyTargetFor(flyTo, el, from)
     if (!target) return
     /* the page it flies to is focused on the frame: fitting the whole page when
        it arrives would take the camera off it */
-    if ('frameId' in flyTo) cameraPage.current = useStore.getState().activePageId
+    if (!('point' in flyTo)) cameraPage.current = useStore.getState().activePageId
     const start = performance.now()
     const DURATION = 700
     const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
@@ -647,6 +673,7 @@ export function Stage({
         return
       }
       if (target.kind === 'anchor') return // the frame scrolls itself (FrameView)
+      if (target.kind === 'section') return focusSection(target.pageId, target.sectionId)
       if (target.kind === 'page') {
         /* as a pick in the Pages panel: the Stage fits the page it opens */
         useStore.getState().setActivePage(target.pageId)
@@ -715,13 +742,16 @@ export function Stage({
 
   const fit = useCallback(() => {
     const c = currentPageCanvas()
-    if (c) fitFrames(c.frames)
+    if (c) fitFrames([...c.frames, ...(pageSections(useStore.getState()) ?? [])])
   }, [fitFrames])
 
   /* zoom to the selected frames — with nothing selected there is nothing to
      fit, so the view stays put */
   const fitSelection = useCallback(() => {
-    const { selectedIds } = useStore.getState()
+    const state = useStore.getState()
+    const sections = selectedSections(state)
+    if (sections.length) return fitFrames(sections)
+    const { selectedIds } = state
     const frames = currentPageCanvas()?.frames.filter((f) => selectedIds.includes(f.id)) ?? []
     if (frames.length) fitFrames(frames)
   }, [fitFrames])
@@ -760,14 +790,24 @@ export function Stage({
     const whole = state.canvas
     if (page && whole && page !== activePageId && canvasPages(whole).some((p) => p.id === page)) {
       /* The page switch re-runs this effect on the requested page. */
+      deepLinkHandled.current = false
       useStore.getState().setActivePage(page)
+      return
+    }
+    const targetSection = whole && params && linkedSection(whole, params)
+    if (targetSection) {
+      cameraPage.current = activePageId
+      state.selectSection(targetSection.section.id)
+      const fit = () => fitFrames([targetSection.section])
+      fit()
+      refitRef.current = fit
       return
     }
     if (cameraPage.current === activePageId) return
     cameraPage.current = activePageId
     const saved = pageCameras.get(activePageId, stageSizeRef.current)
     if (saved) setViewport(saved)
-    else fitFrames(currentPageCanvas()?.frames ?? [], true)
+    else fitFrames([...(currentPageCanvas()?.frames ?? []), ...(pageSections(state) ?? [])], true)
   }, [canvasId, activePageId, pageLoading, fitFrames, focusFrame, focusPoint, linkSearch, setViewport, pageCameras])
 
   /* wheel: pan / pinch-zoom — needs a non-passive listener. Trackpads fire
@@ -926,13 +966,6 @@ export function Stage({
     }
   }, [])
 
-  /* Bare shortcut keys pick a tool, Esc returns to Select — bare keys
-     only (no modifiers), and never while typing in a field. Esc is the one
-     exception for canvas composers: it drops their draft and returns to Select.
-     Other fields keep Escape for their own editing behavior. Z is the Zoom
-     tool only while it is held: letting go returns to the tool
-     before it. The key-up is read by `code` too, since ⌥ held for a zoom-out
-     changes the typed character on macOS. */
   useEffect(() => {
     function release() {
       const held = zoomHeld.current
@@ -945,10 +978,10 @@ export function Stage({
       if (e.code === 'KeyZ' || pressedKey(e) === 'z') release()
     }
     function onKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
       /* an open menu's typeahead keeps its letters, and its Esc only closes it */
       if (isMenuTarget(e.target)) return
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.shiftKey) {
         if (isTypingTarget(e.target) && !e.target.closest('[data-comment-ui], [data-drawing-input]')) return
         if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('[data-slot=modal]'))) return
         const state = useStore.getState()
@@ -957,7 +990,7 @@ export function Stage({
         return
       }
       if (pageLoading || isTypingTarget(e.target)) return
-      const next = toolForKey(pressedKey(e))
+      const next = toolForKey(pressedKey(e), e.shiftKey)
       if (!next) return
       e.preventDefault()
       const previous = useStore.getState().tool
@@ -1003,11 +1036,11 @@ export function Stage({
       canvasId && (
         <ContextMenuContent>
           <PasteItem
-            onSelect={() =>
-              hasElementClip()
-                ? pasteLayersOnCanvas(canvasId, bgAt.current)
-                : pasteFrameAtScreen(canvasId, bgAt.current.x, bgAt.current.y)
-            }
+            onSelect={() => {
+              if (hasSectionClip()) pasteSections(bgAt.current)
+              else if (hasElementClip()) pasteLayersOnCanvas(canvasId, bgAt.current)
+              else pasteFrameAtScreen(canvasId, bgAt.current.x, bgAt.current.y)
+            }}
           />
           <ContextMenuItem onSelect={onAddFrame}>{t('stage.newFrame')}</ContextMenuItem>
         </ContextMenuContent>
@@ -1041,7 +1074,7 @@ export function Stage({
                   ? ZOOM_CURSOR[altHeld ? 'out' : 'in']
                   : tool === 'comment'
                     ? COMMENT_CURSOR
-                    : isDrawingTool(tool)
+                    : isCreationTool(tool)
                       ? tool === 'text'
                         ? 'cursor-text! [&_:not([data-comment-ui]_*)]:cursor-text!'
                         : tool === 'path'
@@ -1137,7 +1170,7 @@ export function Stage({
           (uiHidden || hideTools) && 'hidden',
         )}
       >
-        {!pageLoading && isDrawingTool(tool) && (
+        {!pageLoading && isCreationTool(tool) && (
           <div
             data-drawing-hint
             className={cn(
@@ -1152,7 +1185,9 @@ export function Stage({
                   ? t('stage.hintText', { mod: MOD_KEY })
                   : tool === 'circle'
                     ? t('stage.hintCircle')
-                    : t('stage.hintShape')}
+                    : tool === 'section'
+                      ? t('stage.hintSection')
+                      : t('stage.hintShape')}
             </span>
             {drawing.pathActive && (
               <>
@@ -1204,7 +1239,7 @@ export function Stage({
               ).map((entry) => (
                 <Tooltip
                   key={entry.id}
-                  label={t('stage.toolTooltip', { label: t(entry.label), key: entry.key })}
+                  label={t('stage.toolTooltip', { label: t(entry.label), key: chordHint(entry) })}
                   side="right"
                 >
                   <ToolbarButton
@@ -1237,12 +1272,10 @@ export function Stage({
   )
 }
 
-/** The empty canvas's Paste, drawn when its menu opens: whether there is a
- *  frame or layer to paste is read then, as the Stage is not drawn again on a copy. */
 function PasteItem({ onSelect }: { onSelect: () => void }) {
   const t = useT()
   return (
-    <ContextMenuItem disabled={!hasFrameClip() && !hasElementClip()} onSelect={onSelect}>
+    <ContextMenuItem disabled={!hasSectionClip() && !hasFrameClip() && !hasElementClip()} onSelect={onSelect}>
       {t('stage.paste')}
       <MenuHint>{MOD_KEY}V</MenuHint>
     </ContextMenuItem>
